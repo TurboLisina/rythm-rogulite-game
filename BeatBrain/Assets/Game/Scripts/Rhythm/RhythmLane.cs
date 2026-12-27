@@ -8,6 +8,7 @@ namespace BeatBrain
         static readonly Color Ink = new Color32(9, 8, 29, 240);
         static readonly Color Rail = new Color32(89, 73, 147, 255);
         static readonly Color Mint = new Color32(63, 249, 225, 255);
+        static readonly Color Gold = new Color32(255, 202, 77, 255);
         static readonly Color Pink = new Color32(255, 68, 148, 255);
 
         public static void Draw(SongClock clock, double now, double duration, bool tapping)
@@ -32,6 +33,17 @@ namespace BeatBrain
             for (int i = Math.Max(0, current); i <= current + 5; i++)
             {
                 double time = clock.BeatTime(i);
+                if (clock.TryOffbeat(i, out double extra) && now - extra <= .09)
+                {
+                    float mid = target + (float)((extra - now) / clock.Period) * spacing;
+                    if (mid <= left + width - 10 * unit)
+                    {
+                        bool hit = extra <= now;
+                        pulse |= hit && now - extra < .085;
+                        Bar(mid - 7 * unit, y - 9 * unit, 14 * unit, 18 * unit, hit ? Color.white : Gold);
+                        Bar(mid - 3 * unit, y - 4 * unit, 6 * unit, 8 * unit, Ink);
+                    }
+                }
                 if (time >= duration || now - time > .09) continue;
                 float x = target + (float)((time - now) / clock.Period) * spacing;
                 if (x > left + width - 14 * unit) continue;

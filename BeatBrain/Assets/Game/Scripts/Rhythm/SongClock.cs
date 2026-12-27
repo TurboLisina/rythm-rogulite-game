@@ -17,7 +17,7 @@ namespace BeatBrain
         double start;
         double offset = .050;
         double trackBpm = 80;
-        int next;
+        int next, nextOffbeat;
         bool playing, track, overlay;
         double tapUntil;
         string timing;
@@ -84,7 +84,7 @@ namespace BeatBrain
             start = AudioSettings.dspTime + Lead;
             tapUntil = double.NegativeInfinity;
             timing = null;
-            next = 0;
+            next = nextOffbeat = 0;
             playing = true;
             if (track) song.PlayScheduled(start);
         }
@@ -129,6 +129,19 @@ namespace BeatBrain
                     ticks[next % ticks.Length].PlayScheduled(start + beat);
                 next++;
             }
+            while (track && BeatTime(nextOffbeat) + Period * .5 <= now + TickAhead)
+            {
+                if (overlay && TryOffbeat(nextOffbeat, out double extra) && extra > now)
+                    ticks[(nextOffbeat + 1) % ticks.Length].PlayScheduled(start + extra);
+                nextOffbeat++;
+            }
+        }
+
+        // Add an offbeat during the last four beats of every 16-beat phrase in F2.
+        internal bool TryOffbeat(int beat, out double time)
+        {
+            time = BeatTime(beat) + Period * .5;
+            return track && beat >= 0 && beat % 16 >= 12 && time < song.clip.length;
         }
 
         void ShowTiming(double now)
@@ -137,7 +150,11 @@ namespace BeatBrain
             int index = Math.Max(0, (int)Math.Round((now - BeatTime(0)) / Period));
             if (track && BeatTime(index) >= song.clip.length && index > 0) index--;
 
-            double ms = (now - BeatTime(index)) * 1000;
+            double nearest = BeatTime(index);
+            int current = (int)Math.Floor((now - BeatTime(0)) / Period);
+            if (TryOffbeat(current, out double extra) && Math.Abs(now - extra) < Math.Abs(now - nearest))
+                nearest = extra;
+            double ms = (now - nearest) * 1000;
             double error = Math.Round(Math.Abs(ms), 6);
             string grade;
             if (error <= 40) (grade, timingColor) = ("PERFECT", Color.cyan);
