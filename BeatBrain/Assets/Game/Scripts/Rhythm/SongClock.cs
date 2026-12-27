@@ -26,8 +26,9 @@ namespace BeatBrain
 
         AudioClip click;
         double start;
-        double offset = .050;
-        double trackBpm = 80;
+        double offset = .061;
+        double trackBpm = 80.009;
+        InputAction taps;
         int next, nextOffbeat;
         bool playing, track, overlay;
         double tapUntil;
@@ -116,6 +117,30 @@ namespace BeatBrain
             if (track) song.PlayScheduled(start);
         }
 
+        void OnEnable()
+        {
+            if (taps == null)
+            {
+                taps = new InputAction("Taps", InputActionType.PassThrough);
+                taps.AddBinding("<Mouse>/leftButton");
+                taps.AddBinding("<Mouse>/rightButton");
+                taps.performed += OnTap;
+            }
+            taps.Enable();
+        }
+
+        void OnDisable() => taps?.Disable();
+
+        void OnTap(InputAction.CallbackContext context)
+        {
+            if (!playing || !context.ReadValueAsButton()) return;
+            // Convert the input event timestamp to the scheduled song timeline.
+            double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
+            double pressed = SongTime - age;
+            if (pressed < -Lead || (track && pressed >= song.clip.length)) return;
+            ShowTiming(pressed);
+        }
+
         void Update()
         {
             var k = Keyboard.current;
@@ -140,15 +165,12 @@ namespace BeatBrain
                                - (k.downArrowKey.wasPressedThisFrame ? 1 : 0);
                     if (change != 0)
                     {
-                        trackBpm = Math.Clamp(Math.Round(trackBpm + change * .01, 2), 60, 160);
+                        trackBpm = Math.Clamp(Math.Round(trackBpm + change * .01, 3), 60, 160);
                         Restart(true);
                     }
                 }
             }
             if (!playing) return;
-            var mouse = Mouse.current;
-            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
-                ShowTiming(SongTime);
             double now = SongTime;
             if (track && now >= song.clip.length)
             {
@@ -196,9 +218,9 @@ namespace BeatBrain
             else if (error <= 120) (grade, timingColor) = ("GOOD", Color.yellow);
             else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
 
-            if (grade == "PERFECT" || grade == "GOOD")
+            if (grade == "PERFECT")
             {
-                feedback.pitch = grade == "PERFECT" ? 1.2f : .8f;
+                feedback.pitch = 1.2f;
                 feedback.PlayOneShot(hitSound);
             }
 
@@ -258,7 +280,7 @@ namespace BeatBrain
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 124), "");
             GUI.Label(new Rect(24, 17, 350, 22),
-                $"{(track ? "80.mp3" : "Metronome")}   {Bpm:F2} BPM   {(playing ? Math.Max(0, beat + 1).ToString() : "End")}");
+                $"{(track ? "80.mp3" : "Metronome")}   {Bpm:F3} BPM   {(playing ? Math.Max(0, beat + 1).ToString() : "End")}");
             GUI.Label(new Rect(24, 40, 350, 22), "F1: 120 BPM    " + status);
             if (track)
             {
@@ -271,6 +293,7 @@ namespace BeatBrain
 
         void OnDestroy()
         {
+            taps?.Dispose();
             if (song && song.clip) Destroy(song.clip);
             if (click) Destroy(click);
             if (hitSound) Destroy(hitSound);
