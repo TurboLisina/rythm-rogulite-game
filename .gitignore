@@ -44,3 +44,6 @@ Desktop.ini
 /BeatBrain/mono_crash.*
 
 # Keep Assets and their .meta files, Packages and ProjectSettings in Git.
+
+# Private R0 test track
+/BeatBrain/80.mp3
