@@ -18,8 +18,7 @@ namespace BeatBrain
         const string ReticleKey = "BeatBrain.Reticle";
         bool reticle = true, usingReticle, hidCursor;
         Vector2 aimPoint;
-        readonly double[] samplesMs = new double[12];
-        int sampleCount, lastSample;
+        readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
         bool skipped;
         PrototypeArena arena;
@@ -310,17 +309,11 @@ namespace BeatBrain
             if (pressed < -Lead) return;
             if (calibrating)
             {
-                int beat = (int)Math.Round(pressed / Period);
-                if (beat < 2 || beat <= lastSample) return;
-                lastSample = beat;
-                samplesMs[sampleCount++] = (pressed - BeatTime(beat)) * 1000;
-                if (sampleCount == samplesMs.Length)
+                calibration.Tap(pressed, Period);
+                if (calibration.Done)
                 {
-                    Array.Sort(samplesMs);
-                    if (samplesMs[9] - samplesMs[2] <= 110)
-                        SetDelay((int)Math.Round((samplesMs[5] + samplesMs[6]) / 2));
-                    else Notify("Unsteady taps  /  F4 to retry");
-                    Restart(false);
+                    playing = false;
+                    foreach (var tick in ticks) tick.Stop();
                 }
                 return;
             }
@@ -370,25 +363,46 @@ namespace BeatBrain
             Notify($"Sync  {ms:+0;-0;0} ms");
         }
 
+        void HandleCalibration(TapCalibration.Action action)
+        {
+            if (action == TapCalibration.Action.None) return;
+            if (action == TapCalibration.Action.Save)
+            {
+                if (!calibration.CanSave) return;
+                SetDelay(calibration.ProposedMs);
+            }
+            Restart(false);
+            if (action == TapCalibration.Action.Retry)
+            {
+                calibration.Reset(delay);
+                calibrating = true;
+            }
+        }
+
         void Update()
         {
             var k = Keyboard.current;
+            if (k != null && !listening && k.f4Key.wasPressedThisFrame)
+            {
+                HandleCalibration(TapCalibration.Action.Retry);
+                return;
+            }
+            if (calibrating && k != null)
+            {
+                if (k.escapeKey.wasPressedThisFrame)
+                    HandleCalibration(TapCalibration.Action.Cancel);
+                else if (calibration.CanSave && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame))
+                    HandleCalibration(TapCalibration.Action.Save);
+            }
 #if UNITY_EDITOR
-            if (k != null && k.f8Key.wasPressedThisFrame)
+            if (!calibrating && k != null && k.f8Key.wasPressedThisFrame)
             {
                 BeatMapWindow.Open();
                 return;
             }
 #endif
-            if (k != null && !listening)
+            if (!calibrating && k != null && !listening)
             {
-                if (k.f4Key.wasPressedThisFrame)
-                {
-                    Restart(false);
-                    calibrating = true;
-                    sampleCount = 0;
-                    lastSample = -1;
-                }
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
                 if (k.f6Key.wasPressedThisFrame) debug = !debug;
                 if (k.f7Key.wasPressedThisFrame)
@@ -581,14 +595,13 @@ namespace BeatBrain
 
         void OnGUI()
         {
-            if (Event.current.type != EventType.Repaint) return;
-            double now = SongTime - delay;
             if (calibrating)
             {
-                GUI.Box(new Rect(Screen.width / 2f - 155, 24, 310, 52),
-                    now + delay < 1 ? "Listen for two clicks" : $"Tap with the clicks   {sampleCount} / 12");
+                HandleCalibration(calibration.Draw());
                 return;
             }
+            if (Event.current.type != EventType.Repaint) return;
+            double now = SongTime - delay;
             if (playing && !track)
             {
                 float width = Mathf.Min(Screen.width - 12, 440);
