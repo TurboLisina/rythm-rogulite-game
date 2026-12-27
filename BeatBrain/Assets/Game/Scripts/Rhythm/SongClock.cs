@@ -20,6 +20,7 @@ namespace BeatBrain
         Vector2 aimPoint;
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
+        int lastDash, lastShot;
         bool skipped;
         PrototypeArena arena;
         float deviation;
@@ -62,30 +63,6 @@ namespace BeatBrain
         internal int SlotAt(double time) => (int)Math.Floor((time - BeatTime(0)) * BeatMap.Slots / Period);
         internal int Density(int beat) => track ? map.Rate(beat) : 1;
 
-        static string RateText(int rate) => rate switch
-        {
-            -1 => "x0.5", 0 => "REST", 1 => "x1", 2 => "x2", _ => "x4"
-        };
-
-        void DrawForecast(double now, Rect result)
-        {
-            if (!track) return;
-            int beat = Math.Max(firstSlot / 4, (int)Math.Floor((now - GridOffset) / Period));
-            int rate = Density(beat);
-            string label = RateText(rate);
-            for (int i = beat + 1; i <= beat + 2 && i * 4 < endSlot && BeatTime(i) < endTime; i++)
-            {
-                if (Density(i) == rate) continue;
-                label += "  >  " + RateText(Density(i));
-                break;
-            }
-            float y = result.yMax + 2;
-            if (result.y < aimPoint.y) y = result.y - 24;
-            var badge = new Rect(result.center.x - 71, y, 142, 22);
-            RhythmLane.ComboBadge(badge);
-            GUI.Label(new Rect(badge.x + 8, y, 89, 22), label);
-            RhythmLane.Queue(this, now, badge.x + 91, y + 11);
-        }
         bool playing, track, overlay;
         double tapUntil;
         const string GlowKey = "BeatBrain.PerfectGlow";
@@ -229,6 +206,7 @@ namespace BeatBrain
             endSlot = end;
             endTime = track ? Math.Min(song.clip.length, SlotTime(end)) : double.PositiveInfinity;
             combo = 0;
+            lastDash = lastShot = -1;
             skipped = false;
             arena.ResetCombat();
             double launch = AudioSettings.dspTime + (listen ? .10 : Lead);
@@ -252,6 +230,7 @@ namespace BeatBrain
                 taps = new InputAction("Taps", InputActionType.PassThrough);
                 taps.AddBinding("<Mouse>/leftButton");
                 taps.AddBinding("<Mouse>/rightButton");
+                taps.AddBinding("<Keyboard>/space");
                 taps.performed += OnTap;
             }
             taps.Enable();
@@ -303,6 +282,8 @@ namespace BeatBrain
         void OnTap(InputAction.CallbackContext context)
         {
             if (!playing || listening || !context.ReadValueAsButton()) return;
+            bool dash = context.control.device is Keyboard;
+            if (dash && calibrating) return;
             // Convert the input event timestamp to the scheduled song timeline.
             double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
             double pressed = SongTime - age;
@@ -318,7 +299,7 @@ namespace BeatBrain
                 return;
             }
             if (track && (pressed - delay >= endTime + Window || pressed - delay < SlotTime(firstSlot) - Window)) return;
-            ShowTiming(pressed - delay);
+            ShowTiming(pressed - delay, dash);
         }
 
         void Notify(string message)
@@ -495,7 +476,7 @@ namespace BeatBrain
             }
         }
 
-        void ShowTiming(double now)
+        void ShowTiming(double now, bool dash)
         {
             ExpireNotes(now);
             int center = Math.Max(0, SlotAt(now));
@@ -508,6 +489,7 @@ namespace BeatBrain
                 nearest = time;
                 chosen = slot;
             }
+            if (dash && (chosen < 0 || chosen % BeatMap.Slots != 0)) return;
             if (chosen < 0)
             {
                 if (now < BeatTime(0) || now >= endTime) return;
@@ -520,36 +502,48 @@ namespace BeatBrain
                 return;
             }
             double ms = (now - nearest) * 1000;
-            if (!track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
+            if (!dash && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
             double error = Math.Round(Math.Abs(ms), 6);
-            if (error <= Window * 1000)
+            bool inWindow = error <= Window * 1000;
+            bool paired = inWindow && Played(chosen);
+            if (dash && !inWindow) return;
+            if (inWindow)
             {
-                if (Played(chosen)) return;
-                nextNote = chosen + 1;
+                // A shot and a dash can share a note, but never score it twice.
+                if (dash)
+                {
+                    if (chosen <= lastDash || (paired && chosen != lastShot)) return;
+                    lastDash = chosen;
+                    arena.Dash();
+                }
+                else
+                {
+                    if (chosen <= lastShot || (paired && chosen != lastDash)) return;
+                    lastShot = chosen;
+                }
+                if (!paired) nextNote = chosen + 1;
             }
+
+            string grade;
+            Color color;
+            int damage;
+            if (error <= PerfectWindow * 1000)
+                (grade, color, damage) = ("PERFECT", Color.cyan, 15);
+            else if (error <= 80)
+                (grade, color, damage) = ("GREAT", Color.green, 10);
+            else if (inWindow)
+                (grade, color, damage) = ("GOOD", Color.yellow, 7);
+            else
+                (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
+
+            if (!dash) arena.Fire(damage, color);
+            if (paired) return;
+            if (error <= 80) combo++;
+            else if (!inWindow) combo = 0;
             tapUntil = SongTime - delay + .32;
             skipped = false;
             deviation = (float)ms;
-            string grade;
-            int damage;
-            if (error <= PerfectWindow * 1000)
-            {
-                (grade, timingColor, damage) = ("PERFECT", Color.cyan, 15);
-                combo++;
-            }
-            else if (error <= 80)
-            {
-                (grade, timingColor, damage) = ("GREAT", Color.green, 10);
-                combo++;
-            }
-            else if (error <= Window * 1000)
-                (grade, timingColor, damage) = ("GOOD", Color.yellow, 7);
-            else
-            {
-                (grade, timingColor, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
-                combo = 0;
-            }
-            arena.Fire(damage, timingColor);
+            timingColor = color;
 
             if (grade == "PERFECT")
             {
@@ -632,7 +626,6 @@ namespace BeatBrain
                         GUI.Box(result, "Click when rings meet");
                     else
                         DrawTiming(now, result);
-                    DrawForecast(now, result);
                     hidePanel = aimPoint.x < 550 && aimPoint.y < 320;
                 }
                 else

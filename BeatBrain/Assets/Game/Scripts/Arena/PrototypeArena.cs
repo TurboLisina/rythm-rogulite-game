@@ -9,6 +9,14 @@ namespace BeatBrain
         const int HalfWidth = 18;
         const int HalfHeight = 12;
         const float Speed = 6f;
+        const float DashDuration = .12f;
+        const float DashDistance = 3f;
+        const float InvulnerableTime = .18f;
+        Vector2 dashDirection;
+        float dashRemaining, safeUntil;
+        Vector2 dashOrigin;
+        SpriteRenderer streak;
+        internal bool Invulnerable => Time.time < safeUntil;
 
         Camera view;
         Rigidbody2D player;
@@ -72,6 +80,9 @@ namespace BeatBrain
             var hero = new GameObject("Player");
             player = hero.AddComponent<Rigidbody2D>();
             player.gravityScale = 0;
+            player.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            streak = Box(null, "Dash trail", 0, 0, 1, .17f, 0x58FFF1, 0).GetComponent<SpriteRenderer>();
+            streak.enabled = false;
             player.constraints = RigidbodyConstraints2D.FreezeRotation;
             player.interpolation = RigidbodyInterpolation2D.Interpolate;
             hero.AddComponent<CircleCollider2D>().radius = .46f;
@@ -110,6 +121,9 @@ namespace BeatBrain
 
         internal void ResetCombat()
         {
+            dashRemaining = safeUntil = 0;
+            streak.enabled = false;
+            player.linearVelocity = Vector2.zero;
             foreach (var shot in shots) shot.sprite.enabled = false;
             SetHealth(100);
         }
@@ -162,20 +176,61 @@ namespace BeatBrain
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
                 if (shots[i].sprite.enabled) Advance(ref shots[i], 26 * Time.deltaTime);
+            movement = ReadMovement();
+        }
+
+        static Vector2 ReadMovement()
+        {
             var keys = Keyboard.current;
-            movement = keys == null ? Vector2.zero : new Vector2(
+            return keys == null ? Vector2.zero : new Vector2(
                 (keys.dKey.isPressed ? 1 : 0) - (keys.aKey.isPressed ? 1 : 0),
                 (keys.wKey.isPressed ? 1 : 0) - (keys.sKey.isPressed ? 1 : 0)).normalized;
         }
 
+        internal void Dash()
+        {
+            dashDirection = ReadMovement();
+            if (dashDirection == Vector2.zero && Mouse.current != null)
+            {
+                Vector2 cursorWorld = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
+                dashDirection = (cursorWorld - player.position).normalized;
+            }
+            if (dashDirection == Vector2.zero) dashDirection = aim.right;
+            dashOrigin = player.position;
+            dashRemaining = DashDuration;
+            safeUntil = Time.time + InvulnerableTime;
+        }
+
         void FixedUpdate()
         {
-            player.linearVelocity = movement * Speed;
+            if (dashRemaining <= 0)
+            {
+                player.linearVelocity = movement * Speed;
+                return;
+            }
+            float step = Mathf.Min(dashRemaining, Time.fixedDeltaTime);
+            player.linearVelocity = dashDirection * (DashDistance / DashDuration * step / Time.fixedDeltaTime);
+            dashRemaining -= step;
+            if (dashRemaining < .00001f) dashRemaining = 0;
+        }
+
+        void DrawDashTrail(Vector2 position)
+        {
+            // Follow actual movement, including a dash stopped by a wall.
+            Vector2 travel = position - dashOrigin;
+            streak.enabled = Invulnerable && travel.sqrMagnitude > .0025f;
+            if (!streak.enabled) return;
+            float fade = Mathf.Clamp01((safeUntil - Time.time) / InvulnerableTime);
+            streak.transform.position = dashOrigin + travel * .5f;
+            streak.transform.right = travel.normalized;
+            streak.transform.localScale = new Vector3(travel.magnitude, .22f * fade, 1);
+            streak.color = new Color(.32f, 1f, .9f, .8f * fade);
         }
 
         void LateUpdate()
         {
             Vector3 position = player.transform.position;
+            DrawDashTrail(position);
             float limitX = Mathf.Max(0, HalfWidth + 1 - view.orthographicSize * view.aspect);
             float limitY = Mathf.Max(0, HalfHeight + 1 - view.orthographicSize);
             transform.position = new Vector3(Mathf.Clamp(position.x, -limitX, limitX),
@@ -204,6 +259,7 @@ namespace BeatBrain
 
         void OnDestroy()
         {
+            if (streak) Destroy(streak.gameObject);
             if (pixel != null) Destroy(pixel);
         }
     }

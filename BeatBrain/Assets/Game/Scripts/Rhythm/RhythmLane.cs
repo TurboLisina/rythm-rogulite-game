@@ -85,8 +85,8 @@ namespace BeatBrain
             float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(218 * scale, 178, 300));
             float x = Mathf.Clamp(center.x - w / 2, 4, Screen.width - w - 4);
             float y = center.y + reach + 6;
-            if (y + 59 > Screen.height - 4) y = center.y - reach - 41;
-            return new Rect(x, Mathf.Max(28, y), w, 35);
+            if (y + 35 > Screen.height - 4) y = center.y - reach - 41;
+            return new Rect(x, Mathf.Max(4, y), w, 35);
         }
 
         public static void Draw(SongClock clock, double now, Rect lane)
@@ -129,20 +129,6 @@ namespace BeatBrain
             4 => new Color32(249, 146, 255, 255),
             _ => Lime
         };
-
-        public static void Queue(SongClock clock, double now, float x, float y)
-        {
-            int count = 0;
-            int first = Math.Max(0, clock.SlotAt(now));
-            for (int i = first; i <= first + 32 && count < 4; i++)
-            {
-                if (clock.Played(i) || !clock.Note(i, out double t) || t < now) continue;
-                float px = x + (float)((t - now) / clock.Period) * 11;
-                if (px > x + 47) break;
-                Pill(new Rect(px - 1, y - 3, 2, 6), NoteColor(clock, i), 0);
-                count++;
-            }
-        }
 
         public static void ComboBadge(Rect badge) => Pill(badge, Ink, 0);
 
