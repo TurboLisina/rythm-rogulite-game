@@ -39,41 +39,45 @@ namespace BeatBrain
             Color previous = GUI.color;
             GUI.color = Color.white;
             float scale = Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
-            float target = 24 * scale;
-            float speed = 76 * scale;
-            const double preview = 1.05;
+            float target = 30 * scale;
+            const double preview = .68;
+            float stroke = 5 * scale;
+            // First contact marks the early edge of Perfect; centerlines meet on the beat.
+            float speed = stroke / (float)SongClock.PerfectWindow;
             float reach = target + speed * (float)preview;
 
-            void Ring(float radius, float stroke, Color tint)
+            void Ring(float radius, float thickness, Color tint)
             {
                 // Unity draws the stroke inward; align its midpoint with the beat.
-                float outer = radius + stroke * .5f;
-                Pill(new Rect(center.x - outer, center.y - outer, 2 * outer, 2 * outer), tint, stroke);
+                float outer = radius + thickness * .5f;
+                Pill(new Rect(center.x - outer, center.y - outer, 2 * outer, 2 * outer), tint, thickness);
             }
 
-            Ring(target, 5 * scale, Ink);
-            int first = Math.Max(0, (int)Math.Floor((now - SongClock.Window - clock.BeatTime(0)) * 2 / clock.Period));
-            int visible = 0;
-            for (int slot = first; visible < 3; slot++)
+            Pill(new Rect(center.x - target, center.y - target, 2 * target, 2 * target),
+                new Color(0.03f, .05f, .10f, .24f), 0);
+            Ring(target, stroke + 3, Ink);
+            Ring(target, stroke, Color.white);
+
+            // One cue per interval. Hitting early must not start the next cue early.
+            int first = Math.Max(0, (int)Math.Floor((now - SongClock.PerfectWindow - clock.BeatTime(0)) * 2 / clock.Period));
+            for (int slot = first; clock.BeatTime(slot / 2) <= now + preview; slot++)
             {
-                // Even when the clip has ended, stop scanning at the preview horizon.
-                if (clock.BeatTime(slot / 2) > now + preview) break;
                 if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
                 double left = time - now;
-                if (left > preview) break;
-                if (left < -SongClock.Window - 1e-9) continue;
+                if (left < -SongClock.PerfectWindow - 1e-9) continue;
+                double interval = clock.Note(slot - 1, out _) ? clock.Period * .5 : clock.Period;
+                double lead = slot == 0 ? preview : Math.Min(preview, interval - SongClock.PerfectWindow);
+                if (left > lead) break;
 
-                float radius = target + (float)left * speed;
+                float radius = target + (float)Math.Max(0, left) * speed;
                 Color note = (slot & 1) == 0 ? Lime : Orange;
-                float fade = Mathf.Clamp01((float)(preview - left) / .16f);
-                note.a = fade * (visible == 0 ? 1f : visible == 1 ? .57f : .32f);
-                float stroke = (visible == 0 ? 5 : 3) * scale;
-                Ring(radius, stroke + 2, new Color(0, 0, 0, .66f * note.a));
+                note.a = Mathf.SmoothStep(0, 1, (float)((lead - left) / .070));
+                if (left > SongClock.PerfectWindow)
+                    Ring(radius, stroke + 2, new Color(0, 0, 0, .6f * note.a));
                 Ring(radius, stroke, note);
-                visible++;
+                break;
             }
 
-            Ring(target, Mathf.Max(1.5f, 2 * scale), Color.white);
             float dot = Mathf.Max(1.6f, 2 * scale);
             Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
             Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), Color.white, 0);
@@ -131,7 +135,7 @@ namespace BeatBrain
             Pill(area, Ink, 0);
             Pill(new Rect(center - half, y, 2 * half, 3), new Color32(91, 94, 116, 255), 0);
             float windowMs = (float)(SongClock.Window * 1000);
-            float perfect = half * 40f / windowMs;
+            float perfect = half * (float)(SongClock.PerfectWindow * 1000) / windowMs;
             Pill(new Rect(center - perfect, y, 2 * perfect, 3), Rail, 0);
             if (skipped)
             {

@@ -10,6 +10,7 @@ namespace BeatBrain
     public sealed class SongClock : MonoBehaviour
     {
         const double Lead = 1.6;
+        internal const double PerfectWindow = .040;
         internal const double Window = .130;
         const string DelayKey = "BeatBrain.DelayMs";
         double delay;
@@ -51,7 +52,7 @@ namespace BeatBrain
         const string GlowKey = "BeatBrain.PerfectGlow";
         bool glowEnabled;
         double glowStart = double.NegativeInfinity;
-        string timing;
+        string timing, judgement;
         Color timingColor;
         GUIStyle timingStyle;
         string status = "Loading 80.mp3";
@@ -340,7 +341,7 @@ namespace BeatBrain
                 nextNote++;
                 combo = Math.Max(0, combo - 1);
                 skipped = true;
-                timing = "MISS";
+                timing = judgement = "MISS";
                 timingColor = new Color(1f, .32f, .42f);
                 tapUntil = now + .23;
             }
@@ -372,7 +373,7 @@ namespace BeatBrain
             deviation = (float)ms;
             string grade;
             int damage;
-            if (error <= 40)
+            if (error <= PerfectWindow * 1000)
             {
                 (grade, timingColor, damage) = ("PERFECT", Color.cyan, 15);
                 combo++;
@@ -401,6 +402,7 @@ namespace BeatBrain
             if (glowEnabled && grade == "PERFECT" && dsp - glowStart >= 1.0)
                 glowStart = dsp;
 
+            judgement = grade;
             timing = $"{grade}   {ms:+0;-0;0} ms";
         }
 
@@ -416,9 +418,11 @@ namespace BeatBrain
             if (showGrade)
             {
                 timingStyle.normal.textColor = timingColor;
-                RhythmLane.Result(area, deviation, timingColor, skipped);
+                bool simple = usingReticle && !debug;
+                if (simple) RhythmLane.ComboBadge(new Rect(area.x, area.y, area.width, 25));
+                else RhythmLane.Result(area, deviation, timingColor, skipped);
                 float width = combo > 0 ? area.width * .76f : area.width;
-                GUI.Label(new Rect(area.x, area.y, width, 25), timing, timingStyle);
+                GUI.Label(new Rect(area.x, area.y, width, 25), simple ? judgement : timing, timingStyle);
             }
             if (combo > 0)
             {
@@ -459,7 +463,10 @@ namespace BeatBrain
                 if (usingReticle)
                 {
                     Rect result = RhythmLane.DrawReticle(this, now, aimPoint);
-                    DrawTiming(now, result);
+                    if (!track && !debug && now < BeatTime(4) && timing == null)
+                        GUI.Box(result, "Click when rings meet");
+                    else
+                        DrawTiming(now, result);
                     hidePanel = aimPoint.x < 550 && aimPoint.y < 320;
                 }
                 else
