@@ -14,15 +14,14 @@ namespace BeatBrain
         {
             if (flash <= 0) return;
             Color previous = GUI.color;
-            float depth = Mathf.Min(Screen.width, Screen.height) * .022f;
+            float depth = Mathf.Min(Screen.width, Screen.height) * .065f;
             const int bands = 24;
             for (int i = 0; i < bands; i++)
             {
                 float t = 1f - (float)i / bands;
-                color.a = .16f * flash * t * t;
+                color.a = .65f * flash * t * t;
                 float inset = Mathf.Round(depth * i / bands);
                 float size = Mathf.Round(depth * (i + 1) / bands) - inset;
-                if (size <= 0) continue;
                 float w = Screen.width - inset * 2;
                 float h = Screen.height - inset * 2;
                 Bar(inset, inset, w, size, color);
@@ -33,38 +32,52 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        public static void Draw(SongClock clock, double now, double duration, Rect lane)
+        public static void Draw(SongClock clock, double now, Rect lane)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
-            float diameter = lane.height * .64f;
-            float target = lane.x + lane.width * .19f;
-            float spacing = lane.width * .31f;
+            float w = lane.width;
+            float d = w * .096f;
+            float target = lane.x + w * .18f;
             float y = lane.center.y;
-            int current = (int)Math.Floor((now - clock.BeatTime(0)) / clock.Period);
-
+            // Keep the scroll speed constant through transitions to double time.
+            float speed = w * Mathf.Max(.49f, .29f / (float)clock.Period);
             Pill(lane, Ink, 0);
-            Pill(lane, Rail, 1.5f);
-            for (int i = Math.Max(0, current); i <= current + 3; i++)
-            {
-                double time = clock.BeatTime(i);
-                if (time >= duration) break;
-                DrawNote(time, Lime);
-                if (clock.TryOffbeat(i, out double extra)) DrawNote(extra, Orange);
-            }
+            Pill(lane, new Color32(92, 102, 132, 255), 1.5f);
+            Pill(new Rect(target, y - 1, w * .72f, 2), new Color32(48, 56, 76, 255), 0);
+            Pill(Circle(target, d + 6), new Color32(40, 47, 66, 255), 0);
 
-            // At zero offset the note and the white ring share the same bounds.
-            Pill(new Rect(target - diameter / 2, y - diameter / 2, diameter, diameter),
-                Color.white, Mathf.Max(2, diameter * .12f));
+            int start = Math.Max(0, (int)Math.Floor((now - SongClock.Window - clock.BeatTime(0)) * 2 / clock.Period));
+            for (int slot = start; slot < start + 14; slot++)
+            {
+                if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
+                double remaining = time - now;
+                if (remaining < -SongClock.Window - 1e-9) continue;
+                float x = target + (float)remaining * speed;
+                if (x > lane.xMax - d * .7f) break;
+                bool extra = (slot & 1) != 0;
+                Pill(Circle(x, d), extra ? Orange : Lime, 0);
+                if (extra) Pill(Circle(x, d * .40f), Ink, 0);
+            }
+            Pill(Circle(target, d + 4), Color.white, 2);
             GUI.color = previous;
 
-            void DrawNote(double time, Color color)
-            {
-                float x = target + (float)((time - now) / clock.Period) * spacing;
-                if (x + diameter / 2 > lane.xMax - 3 || x - diameter / 2 < lane.x + 3) return;
-                if (time < now) color.a = Mathf.Clamp01(1 - (float)(now - time) / .12f);
-                Pill(new Rect(x - diameter / 2, y - diameter / 2, diameter, diameter), color, 0);
-            }
+            Rect Circle(float x, float size) => new Rect(x - size / 2, y - size / 2, size, size);
+        }
+
+        public static void Result(Rect lane, float ms, Color color)
+        {
+            Color previous = GUI.color;
+            GUI.color = Color.white;
+            float center = lane.center.x;
+            float half = lane.width * .37f;
+            float y = lane.y - 8;
+            Pill(new Rect(lane.x, lane.y - 35, lane.width, 33), Ink, 0);
+            Pill(new Rect(center - half, y, 2 * half, 3), new Color32(91, 94, 116, 255), 0);
+            Pill(new Rect(center - half / 3, y, 2 * half / 3, 3), Rail, 0);
+            float marker = center + half * Mathf.Clamp(ms / 120f, -1, 1);
+            Pill(new Rect(marker - 2, y - 3, 4, 9), color, 0);
+            GUI.color = previous;
         }
 
         static void Pill(Rect rect, Color color, float border)

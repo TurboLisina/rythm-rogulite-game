@@ -9,7 +9,17 @@ namespace BeatBrain
 {
     public sealed class SongClock : MonoBehaviour
     {
-        const double Lead = 0.3;
+        const double Lead = 1.6;
+        internal const double Window = .120;
+        const string DelayKey = "BeatBrain.DelayMs";
+        double delay;
+        bool calibrating, debug;
+        readonly double[] samplesMs = new double[12];
+        int sampleCount, lastSample;
+        int lastHit = -1;
+        float deviation;
+        double noticeUntil;
+        string notice;
         const double TickAhead = 0.12;
         readonly AudioSource[] ticks = new AudioSource[2];
         Camera view;
@@ -55,6 +65,7 @@ namespace BeatBrain
 
         IEnumerator Start()
         {
+            delay = PlayerPrefs.GetInt(DelayKey, 0) / 1000.0;
             glowEnabled = PlayerPrefs.GetInt(GlowKey, 0) == 1;
             song = Source();
             // Short non-musical click for checking the grid by ear.
@@ -105,6 +116,8 @@ namespace BeatBrain
         void Restart(bool useTrack)
         {
             if (useTrack && !song.clip) return;
+            calibrating = false;
+            lastHit = -1;
             feedback.Stop();
             song.Stop();
             foreach (var tick in ticks) tick.Stop();
@@ -137,8 +150,39 @@ namespace BeatBrain
             // Convert the input event timestamp to the scheduled song timeline.
             double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
             double pressed = SongTime - age;
-            if (pressed < -Lead || (track && pressed >= song.clip.length)) return;
-            ShowTiming(pressed);
+            if (pressed < -Lead) return;
+            if (calibrating)
+            {
+                int beat = (int)Math.Round(pressed / Period);
+                if (beat < 2 || beat <= lastSample) return;
+                lastSample = beat;
+                samplesMs[sampleCount++] = (pressed - BeatTime(beat)) * 1000;
+                if (sampleCount == samplesMs.Length)
+                {
+                    Array.Sort(samplesMs);
+                    if (samplesMs[9] - samplesMs[2] <= 110)
+                        SetDelay((int)Math.Round((samplesMs[5] + samplesMs[6]) / 2));
+                    else Notify("Unsteady taps  /  F4 to retry");
+                    Restart(false);
+                }
+                return;
+            }
+            ShowTiming(pressed - delay);
+        }
+
+        void Notify(string message)
+        {
+            notice = message;
+            noticeUntil = AudioSettings.dspTime + 4;
+        }
+
+        void SetDelay(int ms)
+        {
+            ms = Math.Clamp(ms, -200, 200);
+            delay = ms / 1000.0;
+            PlayerPrefs.SetInt(DelayKey, ms);
+            PlayerPrefs.Save();
+            Notify($"Sync  {ms:+0;-0;0} ms");
         }
 
         void Update()
@@ -146,16 +190,30 @@ namespace BeatBrain
             var k = Keyboard.current;
             if (k != null)
             {
+                if (k.f4Key.wasPressedThisFrame)
+                {
+                    Restart(false);
+                    calibrating = true;
+                    sampleCount = 0;
+                    lastSample = -1;
+                }
+                if (k.f5Key.wasPressedThisFrame) SetDelay(0);
+                if (k.f6Key.wasPressedThisFrame) debug = !debug;
                 if (k.f3Key.wasPressedThisFrame)
                 {
                     glowEnabled = !glowEnabled;
+                    Notify(glowEnabled ? "Glow ON" : "Glow OFF");
                     glowStart = double.NegativeInfinity;
                     PlayerPrefs.SetInt(GlowKey, glowEnabled ? 1 : 0);
                     PlayerPrefs.Save();
                 }
                 if (k.f1Key.wasPressedThisFrame) Restart(false);
                 if (k.f2Key.wasPressedThisFrame) Restart(true);
-                if (track && k.mKey.wasPressedThisFrame) overlay = !overlay;
+                if (track && k.mKey.wasPressedThisFrame)
+                {
+                    overlay = !overlay;
+                    Notify(overlay ? "Click ON" : "Click OFF");
+                }
                 if (track)
                 {
                     int shift = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0)
@@ -172,7 +230,7 @@ namespace BeatBrain
             }
             if (!playing) return;
             double now = SongTime;
-            if (track && now >= song.clip.length)
+            if (track && now >= song.clip.length + Math.Max(0, delay) + Window)
             {
                 playing = false;
                 return;
@@ -200,22 +258,43 @@ namespace BeatBrain
             return track && beat >= 0 && beat % 16 >= 12 && time < song.clip.length;
         }
 
+        // Even slots are beats, odd slots are the playable subdivisions.
+        internal bool Note(int slot, out double time)
+        {
+            time = BeatTime(slot / 2);
+            if (slot < 0) return false;
+            if ((slot & 1) != 0) return TryOffbeat(slot / 2, out time);
+            return !track || time < song.clip.length;
+        }
+
+        internal bool Played(int slot) => slot <= lastHit;
+
         void ShowTiming(double now)
         {
-            tapUntil = now + .09;
-            int index = Math.Max(0, (int)Math.Round((now - BeatTime(0)) / Period));
-            if (track && BeatTime(index) >= song.clip.length && index > 0) index--;
-
-            double nearest = BeatTime(index);
-            int current = (int)Math.Floor((now - BeatTime(0)) / Period);
-            if (TryOffbeat(current, out double extra) && Math.Abs(now - extra) < Math.Abs(now - nearest))
-                nearest = extra;
+            int center = Math.Max(0, (int)Math.Floor((now - BeatTime(0)) * 2 / Period));
+            double nearest = double.PositiveInfinity;
+            int chosen = -1;
+            for (int slot = Math.Max(0, center - 2); slot <= center + 2; slot++)
+            {
+                if (!Note(slot, out double time)) continue;
+                if (Math.Abs(now - time) >= Math.Abs(now - nearest)) continue;
+                nearest = time;
+                chosen = slot;
+            }
+            if (chosen < 0) return;
             double ms = (now - nearest) * 1000;
             double error = Math.Round(Math.Abs(ms), 6);
+            if (error <= Window * 1000)
+            {
+                if (Played(chosen)) return;
+                lastHit = chosen;
+            }
+            tapUntil = SongTime - delay + .32;
+            deviation = (float)ms;
             string grade;
             if (error <= 40) (grade, timingColor) = ("PERFECT", Color.cyan);
             else if (error <= 80) (grade, timingColor) = ("GREAT", Color.green);
-            else if (error <= 120) (grade, timingColor) = ("GOOD", Color.yellow);
+            else if (error <= Window * 1000) (grade, timingColor) = ("GOOD", Color.yellow);
             else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
 
             if (grade == "PERFECT")
@@ -228,40 +307,44 @@ namespace BeatBrain
             if (glowEnabled && grade == "PERFECT" && dsp - glowStart >= 1.0)
                 glowStart = dsp;
 
-            string direction = Math.Abs(ms) < .5 ? "" : ms < 0 ? "EARLY" : "LATE";
-            timing = $"{grade}   {direction}   {ms:+0;-0;0} ms";
+            timing = $"{grade}   {ms:+0;-0;0} ms";
         }
 
         void DrawTiming(double now, Rect lane)
         {
-            if (timing == null || now >= tapUntil + .65) return;
+            if (timing == null || now >= tapUntil) return;
             timingStyle ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter,
                 fontStyle = FontStyle.Bold
             };
-            timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 21);
+            timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 19);
             timingStyle.normal.textColor = timingColor;
-            float height = timingStyle.fontSize * 2;
-            float width = Mathf.Min(Screen.width, Mathf.Max(lane.width, timingStyle.CalcSize(new GUIContent(timing)).x + 12));
-            float left = Mathf.Clamp(lane.center.x - width / 2, 0, Screen.width - width);
-            var rect = new Rect(left, lane.y - height - 6, width, height);
-            GUI.color = new Color(0, 0, 0, .94f);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(rect, timing, timingStyle);
+            RhythmLane.Result(lane, deviation, timingColor);
+            GUI.Label(new Rect(lane.x, lane.y - 36, lane.width, 25), timing, timingStyle);
         }
 
         void OnGUI()
         {
-            double now = SongTime;
+            if (Event.current.type != EventType.Repaint) return;
+            double now = SongTime - delay;
+            if (calibrating)
+            {
+                GUI.Box(new Rect(Screen.width / 2f - 155, 24, 310, 52),
+                    now + delay < 1 ? "Listen for two clicks" : $"Tap with the clicks   {sampleCount} / 12");
+                return;
+            }
+            if (AudioSettings.dspTime < noticeUntil)
+                GUI.Box(new Rect(12, 12, 205, 26), notice);
+            else if (!debug && (!track || !playing))
+                GUI.Box(new Rect(12, 12, 320, 26), $"{status}   /   F4 Sync   /   F6 Info");
             bool hidePanel = false;
             if (playing && player && view && Event.current.type == EventType.Repaint)
             {
-                Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.28f);
+                Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
                 float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .23f, 160, 320));
                 float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
-                float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 54, Screen.height - w * .10f - 4);
+                float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 40, Screen.height - w * .10f - 4);
                 var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
                 double age = AudioSettings.dspTime - glowStart;
                 if (glowEnabled && age >= 0 && age < .60)
@@ -271,11 +354,11 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
-                RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity, lane);
+                RhythmLane.Draw(this, now, lane);
                 DrawTiming(now, lane);
                 hidePanel = lane.x < 385 && lane.y < 170;
             }
-            if (hidePanel) return;
+            if (!debug || hidePanel) return;
             double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 124), "");
@@ -288,7 +371,7 @@ namespace BeatBrain
                     $"M: click {(overlay ? "ON" : "OFF")}    Left/Right: {offset * 1000:F0} ms");
                 GUI.Label(new Rect(24, 83, 350, 22), "Up/Down: BPM +/- 0.01 (restart)");
             }
-            GUI.Label(new Rect(24, 106, 325, 22), $"F3: Glow {(glowEnabled ? "ON" : "OFF")}");
+            GUI.Label(new Rect(24, 106, 325, 22), $"F4 Sync   F5 Reset   F3 Glow {(glowEnabled ? "ON" : "OFF")}");
         }
 
         void OnDestroy()
