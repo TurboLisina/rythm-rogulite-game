@@ -19,6 +19,7 @@ namespace BeatBrain
         double trackBpm = 80;
         int next;
         bool playing, track, overlay;
+        double tapUntil;
         string status = "Loading 80.mp3";
 
         public double Bpm => track ? trackBpm : 120;
@@ -78,6 +79,7 @@ namespace BeatBrain
             foreach (var tick in ticks) tick.Stop();
             track = useTrack;
             start = AudioSettings.dspTime + Lead;
+            tapUntil = 0;
             next = 0;
             playing = true;
             if (track) song.PlayScheduled(start);
@@ -106,6 +108,9 @@ namespace BeatBrain
                 }
             }
             if (!playing) return;
+            var mouse = Mouse.current;
+            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
+                tapUntil = AudioSettings.dspTime + .09;
             double now = SongTime;
             if (track && now >= song.clip.length)
             {
@@ -124,7 +129,11 @@ namespace BeatBrain
 
         void OnGUI()
         {
-            double elapsed = SongTime - BeatTime(0);
+            double now = SongTime;
+            if (playing && Event.current.type == EventType.Repaint)
+                RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity,
+                    AudioSettings.dspTime < tapUntil);
+            double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 101), "");
             GUI.Label(new Rect(24, 17, 350, 22),
