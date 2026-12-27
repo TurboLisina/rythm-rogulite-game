@@ -10,7 +10,7 @@ namespace BeatBrain
     public sealed class SongClock : MonoBehaviour
     {
         const double Lead = 1.6;
-        internal const double Window = .120;
+        internal const double Window = .130;
         const string DelayKey = "BeatBrain.DelayMs";
         double delay;
         bool calibrating, debug;

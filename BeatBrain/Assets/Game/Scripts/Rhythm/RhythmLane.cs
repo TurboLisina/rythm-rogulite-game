@@ -74,8 +74,10 @@ namespace BeatBrain
             float y = lane.y - 8;
             Pill(new Rect(lane.x, lane.y - 35, lane.width, 33), Ink, 0);
             Pill(new Rect(center - half, y, 2 * half, 3), new Color32(91, 94, 116, 255), 0);
-            Pill(new Rect(center - half / 3, y, 2 * half / 3, 3), Rail, 0);
-            float marker = center + half * Mathf.Clamp(ms / 120f, -1, 1);
+            float windowMs = (float)(SongClock.Window * 1000);
+            float perfect = half * 40f / windowMs;
+            Pill(new Rect(center - perfect, y, 2 * perfect, 3), Rail, 0);
+            float marker = center + half * Mathf.Clamp(ms / windowMs, -1, 1);
             Pill(new Rect(marker - 2, y - 3, 4, 9), color, 0);
             GUI.color = previous;
         }
