@@ -14,6 +14,9 @@ namespace BeatBrain
         const string DelayKey = "BeatBrain.DelayMs";
         double delay;
         bool calibrating, debug;
+        const string ReticleKey = "BeatBrain.Reticle";
+        bool reticle = true, usingReticle, hidCursor;
+        Vector2 aimPoint;
         readonly double[] samplesMs = new double[12];
         int sampleCount, lastSample;
         int nextNote, combo;
@@ -68,6 +71,7 @@ namespace BeatBrain
 
         IEnumerator Start()
         {
+            reticle = PlayerPrefs.GetInt(ReticleKey, 1) != 0;
             delay = PlayerPrefs.GetInt(DelayKey, 0) / 1000.0;
             glowEnabled = PlayerPrefs.GetInt(GlowKey, 0) == 1;
             song = Source();
@@ -147,7 +151,48 @@ namespace BeatBrain
             taps.Enable();
         }
 
-        void OnDisable() => taps?.Disable();
+        void OnDisable()
+        {
+            taps?.Disable();
+            RestoreCursor();
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            if (!focused) RestoreCursor();
+        }
+
+        void RestoreCursor()
+        {
+            usingReticle = false;
+            if (hidCursor) Cursor.visible = true;
+            hidCursor = false;
+        }
+
+        void LateUpdate()
+        {
+            var mouse = Mouse.current;
+            if (!reticle || !playing || calibrating || !Application.isFocused || mouse == null)
+            {
+                RestoreCursor();
+                return;
+            }
+
+            // Use the same screen point as Fire, even at the edges of the arena.
+            Vector2 point = mouse.position.ReadValue();
+            if (point.x < 0 || point.x >= Screen.width || point.y < 0 || point.y >= Screen.height)
+            {
+                RestoreCursor();
+                return;
+            }
+            aimPoint = new Vector2(point.x, Screen.height - point.y);
+            usingReticle = true;
+            if (Cursor.visible)
+            {
+                Cursor.visible = false;
+                hidCursor = true;
+            }
+        }
 
         void OnTap(InputAction.CallbackContext context)
         {
@@ -204,6 +249,13 @@ namespace BeatBrain
                 }
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
                 if (k.f6Key.wasPressedThisFrame) debug = !debug;
+                if (k.f7Key.wasPressedThisFrame)
+                {
+                    reticle = !reticle;
+                    PlayerPrefs.SetInt(ReticleKey, reticle ? 1 : 0);
+                    PlayerPrefs.Save();
+                    Notify(reticle ? "F7   /   Reticle" : "F7   /   Lane");
+                }
                 if (k.f3Key.wasPressedThisFrame)
                 {
                     glowEnabled = !glowEnabled;
@@ -352,27 +404,29 @@ namespace BeatBrain
             timing = $"{grade}   {ms:+0;-0;0} ms";
         }
 
-        void DrawTiming(double now, Rect lane)
+        void DrawTiming(double now, Rect area)
         {
             timingStyle ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter,
                 fontStyle = FontStyle.Bold
             };
-            timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 19);
+            timingStyle.fontSize = Mathf.Clamp((int)(area.width / 16), 12, 19);
             bool showGrade = timing != null && now < tapUntil;
             if (showGrade)
             {
                 timingStyle.normal.textColor = timingColor;
-                RhythmLane.Result(lane, deviation, timingColor, skipped);
-                float width = combo > 0 ? lane.width * .76f : lane.width;
-                GUI.Label(new Rect(lane.x, lane.y - 36, width, 25), timing, timingStyle);
+                RhythmLane.Result(area, deviation, timingColor, skipped);
+                float width = combo > 0 ? area.width * .76f : area.width;
+                GUI.Label(new Rect(area.x, area.y, width, 25), timing, timingStyle);
             }
             if (combo > 0)
             {
                 timingStyle.normal.textColor = Color.white;
-                GUI.Label(new Rect(lane.x + lane.width * .76f, lane.y - 36, lane.width * .24f, 25),
-                    $"x{combo}", timingStyle);
+                float x = area.x + area.width * .76f;
+                var badge = new Rect(x, area.y, area.width * .24f, 25);
+                if (!showGrade) RhythmLane.ComboBadge(badge);
+                GUI.Label(badge, $"x{combo}", timingStyle);
             }
         }
 
@@ -386,18 +440,14 @@ namespace BeatBrain
                     now + delay < 1 ? "Listen for two clicks" : $"Tap with the clicks   {sampleCount} / 12");
                 return;
             }
-            if (AudioSettings.dspTime < noticeUntil)
+            bool nearHint = usingReticle && aimPoint.x < 560 && aimPoint.y < 215;
+            if (!nearHint && AudioSettings.dspTime < noticeUntil)
                 GUI.Box(new Rect(12, 12, 205, 26), notice);
-            else if (!debug && (!track || !playing))
-                GUI.Box(new Rect(12, 12, 320, 26), $"{status}   /   F4 Sync   /   F6 Info");
+            else if (!nearHint && !debug && (!track || !playing))
+                GUI.Box(new Rect(12, 12, 370, 26), $"{status}   /   F4 Sync   /   F6 Info   /   F7 View");
             bool hidePanel = false;
-            if (playing && player && view && Event.current.type == EventType.Repaint)
+            if (playing && player && view)
             {
-                Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
-                float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .23f, 160, 320));
-                float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
-                float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 40, Screen.height - w * .10f - 4);
-                var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
                 double age = AudioSettings.dspTime - glowStart;
                 if (glowEnabled && age >= 0 && age < .60)
                 {
@@ -406,9 +456,23 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
-                RhythmLane.Draw(this, now, lane);
-                DrawTiming(now, lane);
-                hidePanel = lane.x < 385 && lane.y < 170;
+                if (usingReticle)
+                {
+                    Rect result = RhythmLane.DrawReticle(this, now, aimPoint);
+                    DrawTiming(now, result);
+                    hidePanel = aimPoint.x < 550 && aimPoint.y < 320;
+                }
+                else
+                {
+                    Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
+                    float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .23f, 160, 320));
+                    float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
+                    float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 40, Screen.height - w * .10f - 4);
+                    var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
+                    RhythmLane.Draw(this, now, lane);
+                    DrawTiming(now, new Rect(lane.x, lane.y - 35, w, 35));
+                    hidePanel = lane.x < 385 && lane.y < 170;
+                }
             }
             if (!debug || hidePanel) return;
             double elapsed = now - BeatTime(0);
