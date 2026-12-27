@@ -59,18 +59,17 @@ namespace BeatBrain
             Ring(target, stroke, Color.white);
 
             // One cue per interval. Hitting early must not start the next cue early.
-            int first = Math.Max(0, (int)Math.Floor((now - SongClock.PerfectWindow - clock.BeatTime(0)) * 2 / clock.Period));
-            for (int slot = first; clock.BeatTime(slot / 2) <= now + preview; slot++)
+            int first = Math.Max(0, clock.SlotAt(now - SongClock.PerfectWindow));
+            for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
             {
                 if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
                 double left = time - now;
                 if (left < -SongClock.PerfectWindow - 1e-9) continue;
-                double interval = clock.Note(slot - 1, out _) ? clock.Period * .5 : clock.Period;
-                double lead = slot == 0 ? preview : Math.Min(preview, interval - SongClock.PerfectWindow);
+                double lead = clock.ApproachTime(slot);
                 if (left > lead) break;
 
                 float radius = target + (float)Math.Max(0, left) * speed;
-                Color note = (slot & 1) == 0 ? Lime : Orange;
+                Color note = NoteColor(clock, slot);
                 note.a = Mathf.SmoothStep(0, 1, (float)((lead - left) / .070));
                 if (left > SongClock.PerfectWindow)
                     Ring(radius, stroke + 2, new Color(0, 0, 0, .6f * note.a));
@@ -86,8 +85,8 @@ namespace BeatBrain
             float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(218 * scale, 178, 300));
             float x = Mathf.Clamp(center.x - w / 2, 4, Screen.width - w - 4);
             float y = center.y + reach + 6;
-            if (y + 35 > Screen.height - 4) y = center.y - reach - 41;
-            return new Rect(x, Mathf.Max(4, y), w, 35);
+            if (y + 59 > Screen.height - 4) y = center.y - reach - 41;
+            return new Rect(x, Mathf.Max(28, y), w, 35);
         }
 
         public static void Draw(SongClock clock, double now, Rect lane)
@@ -105,22 +104,44 @@ namespace BeatBrain
             Pill(new Rect(target, y - 1, w * .72f, 2), new Color32(48, 56, 76, 255), 0);
             Pill(Circle(target, d + 6), new Color32(40, 47, 66, 255), 0);
 
-            int start = Math.Max(0, (int)Math.Floor((now - SongClock.Window - clock.BeatTime(0)) * 2 / clock.Period));
-            for (int slot = start; slot < start + 14; slot++)
+            int start = Math.Max(0, clock.SlotAt(now - SongClock.Window));
+            for (int slot = start; slot < start + 28; slot++)
             {
                 if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
                 double remaining = time - now;
                 if (remaining < -SongClock.Window - 1e-9) continue;
                 float x = target + (float)remaining * speed;
                 if (x > lane.xMax - d * .7f) break;
-                bool extra = (slot & 1) != 0;
-                Pill(Circle(x, d), extra ? Orange : Lime, 0);
+                bool extra = slot % 4 != 0;
+                Pill(Circle(x, d), NoteColor(clock, slot), 0);
                 if (extra) Pill(Circle(x, d * .40f), Ink, 0);
             }
             Pill(Circle(target, d + 4), Color.white, 2);
             GUI.color = previous;
 
             Rect Circle(float x, float size) => new Rect(x - size / 2, y - size / 2, size, size);
+        }
+
+        static Color NoteColor(SongClock clock, int slot) => clock.Density(slot / 4) switch
+        {
+            -1 => new Color32(90, 197, 255, 255),
+            2 => Orange,
+            4 => new Color32(249, 146, 255, 255),
+            _ => Lime
+        };
+
+        public static void Queue(SongClock clock, double now, float x, float y)
+        {
+            int count = 0;
+            int first = Math.Max(0, clock.SlotAt(now));
+            for (int i = first; i <= first + 32 && count < 4; i++)
+            {
+                if (clock.Played(i) || !clock.Note(i, out double t) || t < now) continue;
+                float px = x + (float)((t - now) / clock.Period) * 11;
+                if (px > x + 47) break;
+                Pill(new Rect(px - 1, y - 3, 2, 6), NoteColor(clock, i), 0);
+                count++;
+            }
         }
 
         public static void ComboBadge(Rect badge) => Pill(badge, Ink, 0);
