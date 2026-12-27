@@ -206,7 +206,9 @@ namespace BeatBrain
             timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 21);
             timingStyle.normal.textColor = timingColor;
             float height = timingStyle.fontSize * 2;
-            var rect = new Rect(lane.x, lane.y - height - 6, lane.width, height);
+            float width = Mathf.Min(Screen.width, Mathf.Max(lane.width, timingStyle.CalcSize(new GUIContent(timing)).x + 12));
+            float left = Mathf.Clamp(lane.center.x - width / 2, 0, Screen.width - width);
+            var rect = new Rect(left, lane.y - height - 6, width, height);
             GUI.color = new Color(0, 0, 0, .94f);
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.color = Color.white;
@@ -220,13 +222,13 @@ namespace BeatBrain
             if (playing && player && view && Event.current.type == EventType.Repaint)
             {
                 Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.28f);
-                float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .31f, 190, 420));
+                float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .23f, 160, 320));
                 float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
-                float y = Mathf.Clamp(Screen.height - p.y, w * .21f + 10, Screen.height - w * .08f);
-                var lane = new Rect(x - w / 2, y - w * .05f, w, w * .1f);
+                float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 54, Screen.height - w * .10f - 4);
+                var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
                 float flash = Mathf.Clamp01((float)(tapUntil + .09 - now) / .18f);
-                RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity,
-                    lane, flash, timingColor);
+                RhythmLane.DrawEdges(flash, timingColor);
+                RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity, lane);
                 DrawTiming(now, lane);
                 hidePanel = lane.x < 385 && lane.y < 170;
             }
