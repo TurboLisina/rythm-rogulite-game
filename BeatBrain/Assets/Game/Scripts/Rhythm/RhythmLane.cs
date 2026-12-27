@@ -65,7 +65,7 @@ namespace BeatBrain
             Rect Circle(float x, float size) => new Rect(x - size / 2, y - size / 2, size, size);
         }
 
-        public static void Result(Rect lane, float ms, Color color)
+        public static void Result(Rect lane, float ms, Color color, bool skipped)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
@@ -77,6 +77,11 @@ namespace BeatBrain
             float windowMs = (float)(SongClock.Window * 1000);
             float perfect = half * 40f / windowMs;
             Pill(new Rect(center - perfect, y, 2 * perfect, 3), Rail, 0);
+            if (skipped)
+            {
+                GUI.color = previous;
+                return;
+            }
             float marker = center + half * Mathf.Clamp(ms / windowMs, -1, 1);
             Pill(new Rect(marker - 2, y - 3, 4, 9), color, 0);
             GUI.color = previous;

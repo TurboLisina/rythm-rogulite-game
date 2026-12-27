@@ -15,6 +15,18 @@ namespace BeatBrain
         Transform aim;
         Sprite pixel;
         Vector2 movement;
+        readonly Vector2 target = new Vector2(4, 0);
+        Transform health;
+        int hp;
+        float respawn;
+        struct Shot
+        {
+            public SpriteRenderer sprite;
+            public Vector2 direction;
+            public int damage;
+        }
+        readonly Shot[] shots = new Shot[32];
+        int cursor;
 
         void Awake()
         {
@@ -26,7 +38,8 @@ namespace BeatBrain
 
             BuildRoom();
             BuildPlayer();
-            gameObject.AddComponent<SongClock>().Bind(view, player.transform);
+            BuildRange();
+            gameObject.AddComponent<SongClock>().Bind(view, player.transform, this);
         }
 
         void BuildRoom()
@@ -79,8 +92,76 @@ namespace BeatBrain
             Box(aim, "Tip", .82f, 0, .13f, .18f, 0x32F9EB, 6);
         }
 
+        void BuildRange()
+        {
+            var range = new GameObject("Practice").transform;
+            Box(range, "Target", target.x, target.y, 1, 1, 0xFE547E, 0);
+            Box(range, "Inset", target.x, target.y, .74f, .74f, 0x231832, 1);
+            Box(range, "Core", target.x, target.y, .38f, .38f, 0xFFCA72, 2);
+            Box(range, "Track", target.x, .74f, 1.48f, .16f, 0x060711, 1);
+            health = Box(range, "HP", target.x, .74f, 1.4f, .1f, 0x60F5BC, 2);
+            for (int i = 0; i < shots.Length; i++)
+            {
+                shots[i].sprite = Box(range, "Shot", 0, 0, .38f, .11f, 0xFFFFFF, 8)
+                    .GetComponent<SpriteRenderer>();
+                shots[i].sprite.enabled = false;
+            }
+        }
+
+        internal void ResetCombat()
+        {
+            foreach (var shot in shots) shot.sprite.enabled = false;
+            SetHealth(100);
+        }
+
+        void SetHealth(int value)
+        {
+            hp = Mathf.Max(0, value);
+            float width = 1.4f * hp / 100f;
+            health.localScale = new Vector3(width, .1f, 1);
+            health.position = new Vector3(target.x - .7f + width / 2, .74f, 0);
+            if (hp == 0) respawn = Time.time + .5f;
+        }
+
+        internal void Fire(int damage, Color color)
+        {
+            Vector2 origin = player.transform.position;
+            Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
+            Vector2 dir = (point - origin).normalized;
+            if (dir == Vector2.zero) dir = aim.right;
+            ref Shot shot = ref shots[cursor];
+            cursor = (cursor + 1) % shots.Length;
+            shot.direction = dir;
+            shot.damage = damage;
+            shot.sprite.color = color;
+            shot.sprite.transform.position = origin;
+            shot.sprite.transform.right = dir;
+            shot.sprite.enabled = true;
+            Advance(ref shot, .94f);
+        }
+
+        void Advance(ref Shot shot, float distance)
+        {
+            Vector2 from = shot.sprite.transform.position;
+            Vector2 end = from + shot.direction * distance;
+            // Test the whole traveled segment, including the barrel at spawn.
+            var bounds = new Bounds(target, new Vector3(1, 1, 1));
+            if (hp > 0 && bounds.IntersectRay(new Ray(from, shot.direction), out float hit) && hit <= distance)
+            {
+                SetHealth(hp - shot.damage);
+                shot.sprite.enabled = false;
+                return;
+            }
+            shot.sprite.transform.position = end;
+            if (Mathf.Abs(end.x) >= HalfWidth || Mathf.Abs(end.y) >= HalfHeight)
+                shot.sprite.enabled = false;
+        }
+
         void Update()
         {
+            if (hp == 0 && Time.time >= respawn) SetHealth(100);
+            for (int i = 0; i < shots.Length; i++)
+                if (shots[i].sprite.enabled) Advance(ref shots[i], 26 * Time.deltaTime);
             var keys = Keyboard.current;
             movement = keys == null ? Vector2.zero : new Vector2(
                 (keys.dKey.isPressed ? 1 : 0) - (keys.aKey.isPressed ? 1 : 0),

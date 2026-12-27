@@ -16,7 +16,9 @@ namespace BeatBrain
         bool calibrating, debug;
         readonly double[] samplesMs = new double[12];
         int sampleCount, lastSample;
-        int lastHit = -1;
+        int nextNote, combo;
+        bool skipped;
+        PrototypeArena arena;
         float deviation;
         double noticeUntil;
         string notice;
@@ -28,10 +30,11 @@ namespace BeatBrain
         AudioClip hitSound;
         AudioSource song;
 
-        internal void Bind(Camera camera, Transform hero)
+        internal void Bind(Camera camera, Transform hero, PrototypeArena world)
         {
             view = camera;
             player = hero;
+            arena = world;
         }
 
         AudioClip click;
@@ -117,7 +120,9 @@ namespace BeatBrain
         {
             if (useTrack && !song.clip) return;
             calibrating = false;
-            lastHit = -1;
+            nextNote = combo = 0;
+            skipped = false;
+            arena.ResetCombat();
             feedback.Stop();
             song.Stop();
             foreach (var tick in ticks) tick.Stop();
@@ -230,7 +235,8 @@ namespace BeatBrain
             }
             if (!playing) return;
             double now = SongTime;
-            if (track && now >= song.clip.length + Math.Max(0, delay) + Window)
+            if (!calibrating) ExpireNotes(now - delay);
+            if (track && now >= song.clip.length + Math.Max(0, delay) + Window + .32)
             {
                 playing = false;
                 return;
@@ -267,10 +273,30 @@ namespace BeatBrain
             return !track || time < song.clip.length;
         }
 
-        internal bool Played(int slot) => slot <= lastHit;
+        internal bool Played(int slot) => slot < nextNote;
+
+        void ExpireNotes(double now)
+        {
+            while (BeatTime(nextNote / 2) <= now)
+            {
+                if (!Note(nextNote, out double time))
+                {
+                    nextNote++;
+                    continue;
+                }
+                if (now - time <= Window + 1e-9) break;
+                nextNote++;
+                combo = Math.Max(0, combo - 1);
+                skipped = true;
+                timing = "MISS";
+                timingColor = new Color(1f, .32f, .42f);
+                tapUntil = now + .23;
+            }
+        }
 
         void ShowTiming(double now)
         {
+            ExpireNotes(now);
             int center = Math.Max(0, (int)Math.Floor((now - BeatTime(0)) * 2 / Period));
             double nearest = double.PositiveInfinity;
             int chosen = -1;
@@ -287,15 +313,31 @@ namespace BeatBrain
             if (error <= Window * 1000)
             {
                 if (Played(chosen)) return;
-                lastHit = chosen;
+                nextNote = chosen + 1;
             }
             tapUntil = SongTime - delay + .32;
+            skipped = false;
             deviation = (float)ms;
             string grade;
-            if (error <= 40) (grade, timingColor) = ("PERFECT", Color.cyan);
-            else if (error <= 80) (grade, timingColor) = ("GREAT", Color.green);
-            else if (error <= Window * 1000) (grade, timingColor) = ("GOOD", Color.yellow);
-            else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
+            int damage;
+            if (error <= 40)
+            {
+                (grade, timingColor, damage) = ("PERFECT", Color.cyan, 15);
+                combo++;
+            }
+            else if (error <= 80)
+            {
+                (grade, timingColor, damage) = ("GREAT", Color.green, 10);
+                combo++;
+            }
+            else if (error <= Window * 1000)
+                (grade, timingColor, damage) = ("GOOD", Color.yellow, 7);
+            else
+            {
+                (grade, timingColor, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
+                combo = 0;
+            }
+            arena.Fire(damage, timingColor);
 
             if (grade == "PERFECT")
             {
@@ -312,16 +354,26 @@ namespace BeatBrain
 
         void DrawTiming(double now, Rect lane)
         {
-            if (timing == null || now >= tapUntil) return;
             timingStyle ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter,
                 fontStyle = FontStyle.Bold
             };
             timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 19);
-            timingStyle.normal.textColor = timingColor;
-            RhythmLane.Result(lane, deviation, timingColor);
-            GUI.Label(new Rect(lane.x, lane.y - 36, lane.width, 25), timing, timingStyle);
+            bool showGrade = timing != null && now < tapUntil;
+            if (showGrade)
+            {
+                timingStyle.normal.textColor = timingColor;
+                RhythmLane.Result(lane, deviation, timingColor, skipped);
+                float width = combo > 0 ? lane.width * .76f : lane.width;
+                GUI.Label(new Rect(lane.x, lane.y - 36, width, 25), timing, timingStyle);
+            }
+            if (combo > 0)
+            {
+                timingStyle.normal.textColor = Color.white;
+                GUI.Label(new Rect(lane.x + lane.width * .76f, lane.y - 36, lane.width * .24f, 25),
+                    $"x{combo}", timingStyle);
+            }
         }
 
         void OnGUI()
