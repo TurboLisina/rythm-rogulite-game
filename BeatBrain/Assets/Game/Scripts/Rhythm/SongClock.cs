@@ -64,6 +64,8 @@ namespace BeatBrain
         internal int Density(int beat) => track ? map.Rate(beat) : 1;
 
         bool playing, track, overlay;
+        string battleResult;
+        int battleStart;
         double tapUntil;
         const string GlowKey = "BeatBrain.PerfectGlow";
         bool glowEnabled;
@@ -180,6 +182,8 @@ namespace BeatBrain
         internal void StopRun()
         {
             playing = listening = calibrating = false;
+            battleResult = null;
+            if (arena.Battle.Active) arena.ResetCombat();
             song.Stop();
             feedback.Stop();
             foreach (var tick in ticks) tick.Stop();
@@ -190,10 +194,10 @@ namespace BeatBrain
         {
             offset = BeatMap.DefaultOffset;
             trackBpm = BeatMap.DefaultBpm;
-            Begin(chart, first, end, listen, position);
+            Begin(chart, first, end, listen, position, preview: true);
         }
 
-        void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false)
+        void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false, bool preview = false)
         {
             StopRun();
             cmh = useCmh;
@@ -208,7 +212,8 @@ namespace BeatBrain
             combo = 0;
             lastDash = lastShot = -1;
             skipped = false;
-            arena.ResetCombat();
+            battleStart = first / BeatMap.Slots;
+            arena.ResetCombat(track && !preview);
             double launch = AudioSettings.dspTime + (listen ? .10 : Lead);
             start = launch - position;
             tapUntil = double.NegativeInfinity;
@@ -404,6 +409,14 @@ namespace BeatBrain
                 if (k.f1Key.wasPressedThisFrame) Restart(false);
                 if (k.f2Key.wasPressedThisFrame) Restart(true);
                 if (k.f9Key.wasPressedThisFrame) StartCmh(k.leftShiftKey.isPressed || k.rightShiftKey.isPressed);
+                if (playing && k.f10Key.wasPressedThisFrame)
+                {
+                    bool enable = !arena.Battle.Active;
+                    arena.ResetCombat(enable);
+                    battleStart = Math.Max(firstSlot / BeatMap.Slots,
+                        1 + (int)Math.Floor((SongTime - delay - GridOffset) / Period));
+                    Notify(enable ? "Enemies ON" : "Practice target");
+                }
                 if (track && k.mKey.wasPressedThisFrame)
                 {
                     overlay = !overlay;
@@ -429,8 +442,19 @@ namespace BeatBrain
             if (!calibrating && !listening) ExpireNotes(now - delay);
             if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
-                playing = false;
+                if (arena.Battle.Active) FinishBattle("TRACK CLEAR");
+                else playing = false;
                 return;
+            }
+            if (arena.Battle.Active && now - delay < endTime)
+            {
+                int beat = (int)Math.Floor((now - delay - GridOffset) / Period);
+                arena.Battle.Step(beat - battleStart, arena.Position, arena.Invulnerable);
+                if (arena.Battle.Health == 0)
+                {
+                    FinishBattle("GAME OVER");
+                    return;
+                }
             }
             // Skip overdue ticks after a frame hitch instead of playing a burst.
             while (next < endSlot && SlotTime(next) <= now + TickAhead)
@@ -439,6 +463,15 @@ namespace BeatBrain
                     ticks[(track ? next : next / BeatMap.Slots) % ticks.Length].PlayScheduled(start + beat);
                 next++;
             }
+        }
+
+        void FinishBattle(string result)
+        {
+            int kills = arena.Battle.Kills;
+            int health = arena.Battle.Health;
+            StopRun();
+            arena.FreezeAfterBattle();
+            battleResult = $"{result}     HP {health}     KILLS {kills}";
         }
 
         internal bool Note(int slot, out double time)
@@ -596,7 +629,14 @@ namespace BeatBrain
             }
             if (Event.current.type != EventType.Repaint) return;
             double now = SongTime - delay;
-            if (playing && !track)
+            if (battleResult != null)
+            {
+                GUI.Box(new Rect(Screen.width / 2f - 165, Screen.height / 2f - 38, 330, 76),
+                    battleResult + "\n\nF1  Practice     F2  80 BPM     F9  CMH");
+                return;
+            }
+            if (arena.Battle.Active) arena.Battle.DrawHud();
+            if (playing && !track && !arena.Battle.Active)
             {
                 float width = Mathf.Min(Screen.width - 12, 440);
                 float y = usingReticle && aimPoint.y > Screen.height - 155 ? 46 : Screen.height - 36;

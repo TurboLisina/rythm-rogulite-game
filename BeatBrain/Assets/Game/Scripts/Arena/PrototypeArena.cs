@@ -35,6 +35,10 @@ namespace BeatBrain
         }
         readonly Shot[] shots = new Shot[32];
         int cursor;
+        GameObject dummy;
+        bool frozen;
+        internal ArenaBattle Battle { get; private set; }
+        internal Vector2 Position => player.position;
 
         void Awake()
         {
@@ -47,6 +51,7 @@ namespace BeatBrain
             BuildRoom();
             BuildPlayer();
             BuildRange();
+            Battle = new ArenaBattle(this, new Vector2(HalfWidth, HalfHeight));
             gameObject.AddComponent<SongClock>().Bind(view, player.transform, this);
         }
 
@@ -105,7 +110,8 @@ namespace BeatBrain
 
         void BuildRange()
         {
-            var range = new GameObject("Practice").transform;
+            dummy = new GameObject("Practice");
+            var range = dummy.transform;
             Box(range, "Target", target.x, target.y, 1, 1, 0xFE547E, 0);
             Box(range, "Inset", target.x, target.y, .74f, .74f, 0x231832, 1);
             Box(range, "Core", target.x, target.y, .38f, .38f, 0xFFCA72, 2);
@@ -113,19 +119,29 @@ namespace BeatBrain
             health = Box(range, "HP", target.x, .74f, 1.4f, .1f, 0x60F5BC, 2);
             for (int i = 0; i < shots.Length; i++)
             {
-                shots[i].sprite = Box(range, "Shot", 0, 0, .38f, .11f, 0xFFFFFF, 8)
+                shots[i].sprite = Box(null, "Shot", 0, 0, .38f, .11f, 0xFFFFFF, 8)
                     .GetComponent<SpriteRenderer>();
                 shots[i].sprite.enabled = false;
             }
         }
 
-        internal void ResetCombat()
+        internal void ResetCombat(bool combat = false)
         {
+            frozen = false;
+            Battle.Reset(combat);
+            dummy.SetActive(!combat);
             dashRemaining = safeUntil = 0;
             streak.enabled = false;
             player.linearVelocity = Vector2.zero;
             foreach (var shot in shots) shot.sprite.enabled = false;
             SetHealth(100);
+        }
+
+        internal void FreezeAfterBattle()
+        {
+            frozen = true;
+            movement = Vector2.zero;
+            dummy.SetActive(false);
         }
 
         void SetHealth(int value)
@@ -160,7 +176,12 @@ namespace BeatBrain
             Vector2 end = from + shot.direction * distance;
             // Test the whole traveled segment, including the barrel at spawn.
             var bounds = new Bounds(target, new Vector3(1, 1, 1));
-            if (hp > 0 && bounds.IntersectRay(new Ray(from, shot.direction), out float hit) && hit <= distance)
+            if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage))
+            {
+                shot.sprite.enabled = false;
+                return;
+            }
+            if (!Battle.Active && hp > 0 && bounds.IntersectRay(new Ray(from, shot.direction), out float hit) && hit <= distance)
             {
                 SetHealth(hp - shot.damage);
                 shot.sprite.enabled = false;
@@ -176,7 +197,7 @@ namespace BeatBrain
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
                 if (shots[i].sprite.enabled) Advance(ref shots[i], 26 * Time.deltaTime);
-            movement = ReadMovement();
+            movement = frozen ? Vector2.zero : ReadMovement();
         }
 
         static Vector2 ReadMovement()
@@ -243,7 +264,7 @@ namespace BeatBrain
                 aim.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
         }
 
-        Transform Box(Transform parent, string label, float x, float y,
+        internal Transform Box(Transform parent, string label, float x, float y,
             float width, float height, int rgb, int order)
         {
             var part = new GameObject(label);
@@ -259,6 +280,10 @@ namespace BeatBrain
 
         void OnDestroy()
         {
+            Battle?.Dispose();
+            if (dummy) Destroy(dummy);
+            foreach (var shot in shots)
+                if (shot.sprite) Destroy(shot.sprite.gameObject);
             if (streak) Destroy(streak.gameObject);
             if (pixel != null) Destroy(pixel);
         }
