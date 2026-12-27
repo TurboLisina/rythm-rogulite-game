@@ -31,6 +31,9 @@ namespace BeatBrain
         int next, nextOffbeat;
         bool playing, track, overlay;
         double tapUntil;
+        const string GlowKey = "BeatBrain.PerfectGlow";
+        bool glowEnabled;
+        double glowStart = double.NegativeInfinity;
         string timing;
         Color timingColor;
         GUIStyle timingStyle;
@@ -51,6 +54,7 @@ namespace BeatBrain
 
         IEnumerator Start()
         {
+            glowEnabled = PlayerPrefs.GetInt(GlowKey, 0) == 1;
             song = Source();
             // Short non-musical click for checking the grid by ear.
             int rate = AudioSettings.outputSampleRate;
@@ -117,6 +121,13 @@ namespace BeatBrain
             var k = Keyboard.current;
             if (k != null)
             {
+                if (k.f3Key.wasPressedThisFrame)
+                {
+                    glowEnabled = !glowEnabled;
+                    glowStart = double.NegativeInfinity;
+                    PlayerPrefs.SetInt(GlowKey, glowEnabled ? 1 : 0);
+                    PlayerPrefs.Save();
+                }
                 if (k.f1Key.wasPressedThisFrame) Restart(false);
                 if (k.f2Key.wasPressedThisFrame) Restart(true);
                 if (track && k.mKey.wasPressedThisFrame) overlay = !overlay;
@@ -185,11 +196,15 @@ namespace BeatBrain
             else if (error <= 120) (grade, timingColor) = ("GOOD", Color.yellow);
             else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
 
-            if (error <= 120)
+            if (grade == "PERFECT" || grade == "GOOD")
             {
-                feedback.pitch = error <= 40 ? 1.2f : error <= 80 ? 1f : .8f;
+                feedback.pitch = grade == "PERFECT" ? 1.2f : .8f;
                 feedback.PlayOneShot(hitSound);
             }
+
+            double dsp = AudioSettings.dspTime;
+            if (glowEnabled && grade == "PERFECT" && dsp - glowStart >= 1.0)
+                glowStart = dsp;
 
             string direction = Math.Abs(ms) < .5 ? "" : ms < 0 ? "EARLY" : "LATE";
             timing = $"{grade}   {direction}   {ms:+0;-0;0} ms";
@@ -226,8 +241,14 @@ namespace BeatBrain
                 float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
                 float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 54, Screen.height - w * .10f - 4);
                 var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
-                float flash = Mathf.Clamp01((float)(tapUntil + .09 - now) / .18f);
-                RhythmLane.DrawEdges(flash, timingColor);
+                double age = AudioSettings.dspTime - glowStart;
+                if (glowEnabled && age >= 0 && age < .60)
+                {
+                    float intensity = age < .16
+                        ? Mathf.SmoothStep(0, 1, (float)(age / .16))
+                        : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
+                    RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
+                }
                 RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity, lane);
                 DrawTiming(now, lane);
                 hidePanel = lane.x < 385 && lane.y < 170;
@@ -235,7 +256,7 @@ namespace BeatBrain
             if (hidePanel) return;
             double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
-            GUI.Box(new Rect(12, 12, 365, 101), "");
+            GUI.Box(new Rect(12, 12, 365, 124), "");
             GUI.Label(new Rect(24, 17, 350, 22),
                 $"{(track ? "80.mp3" : "Metronome")}   {Bpm:F2} BPM   {(playing ? Math.Max(0, beat + 1).ToString() : "End")}");
             GUI.Label(new Rect(24, 40, 350, 22), "F1: 120 BPM    " + status);
@@ -245,12 +266,7 @@ namespace BeatBrain
                     $"M: click {(overlay ? "ON" : "OFF")}    Left/Right: {offset * 1000:F0} ms");
                 GUI.Label(new Rect(24, 83, 350, 22), "Up/Down: BPM +/- 0.01 (restart)");
             }
-            if (playing && beat >= 0 && elapsed - beat * Period < .09)
-            {
-                GUI.color = Color.cyan;
-                GUI.DrawTexture(new Rect(12, 12, 5, 101), Texture2D.whiteTexture);
-                GUI.color = Color.white;
-            }
+            GUI.Label(new Rect(24, 106, 325, 22), $"F3: Glow {(glowEnabled ? "ON" : "OFF")}");
         }
 
         void OnDestroy()

@@ -14,14 +14,15 @@ namespace BeatBrain
         {
             if (flash <= 0) return;
             Color previous = GUI.color;
-            float depth = Mathf.Min(Screen.width, Screen.height) * .065f;
+            float depth = Mathf.Min(Screen.width, Screen.height) * .022f;
             const int bands = 24;
             for (int i = 0; i < bands; i++)
             {
                 float t = 1f - (float)i / bands;
-                color.a = .65f * flash * t * t;
+                color.a = .16f * flash * t * t;
                 float inset = Mathf.Round(depth * i / bands);
                 float size = Mathf.Round(depth * (i + 1) / bands) - inset;
+                if (size <= 0) continue;
                 float w = Screen.width - inset * 2;
                 float h = Screen.height - inset * 2;
                 Bar(inset, inset, w, size, color);
