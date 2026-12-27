@@ -1,0 +1,46 @@
+# Unity project generated data
+/BeatBrain/[Ll]ibrary/
+/BeatBrain/[Tt]emp/
+/BeatBrain/[Oo]bj/
+/BeatBrain/[Ll]ogs/
+/BeatBrain/[Uu]ser[Ss]ettings/
+/BeatBrain/[Mm]emoryCaptures/
+/BeatBrain/[Rr]ecordings/
+/BeatBrain/[Bb]uild/
+/BeatBrain/[Bb]uilds/
+/[Bb]uilds/
+/BeatBrain/.utmp/
+/BeatBrain/Assets/AssetStoreTools*
+/BeatBrain/Assets/Plugins/Editor/JetBrains*
+/BeatBrain/Assets/StreamingAssets/aa.meta
+/BeatBrain/Assets/StreamingAssets/aa/
+
+# Editor-generated solutions and local IDE state
+.vs/
+.idea/
+.vscode/
+/BeatBrain/*.csproj
+/BeatBrain/*.sln
+/BeatBrain/*.slnx
+/BeatBrain/*.unityproj
+*.suo
+*.user
+*.userprefs
+*.DotSettings.user
+*.opendb
+*.VC.db
+*.pidb
+*.booproj
+*.svd
+*.tmp
+*.log
+
+# Local OS and crash files
+.DS_Store
+Thumbs.db
+Desktop.ini
+/BeatBrain/sysinfo.txt
+/BeatBrain/crashlytics-build.properties
+/BeatBrain/mono_crash.*
+
+# Keep Assets and their .meta files, Packages and ProjectSettings in Git.
