@@ -20,6 +20,9 @@ namespace BeatBrain
         int next;
         bool playing, track, overlay;
         double tapUntil;
+        string timing;
+        Color timingColor;
+        GUIStyle timingStyle;
         string status = "Loading 80.mp3";
 
         public double Bpm => track ? trackBpm : 120;
@@ -79,7 +82,8 @@ namespace BeatBrain
             foreach (var tick in ticks) tick.Stop();
             track = useTrack;
             start = AudioSettings.dspTime + Lead;
-            tapUntil = 0;
+            tapUntil = double.NegativeInfinity;
+            timing = null;
             next = 0;
             playing = true;
             if (track) song.PlayScheduled(start);
@@ -110,7 +114,7 @@ namespace BeatBrain
             if (!playing) return;
             var mouse = Mouse.current;
             if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
-                tapUntil = AudioSettings.dspTime + .09;
+                ShowTiming(SongTime);
             double now = SongTime;
             if (track && now >= song.clip.length)
             {
@@ -127,12 +131,51 @@ namespace BeatBrain
             }
         }
 
+        void ShowTiming(double now)
+        {
+            tapUntil = now + .09;
+            int index = Math.Max(0, (int)Math.Round((now - BeatTime(0)) / Period));
+            if (track && BeatTime(index) >= song.clip.length && index > 0) index--;
+
+            double ms = (now - BeatTime(index)) * 1000;
+            double error = Math.Round(Math.Abs(ms), 6);
+            string grade;
+            if (error <= 40) (grade, timingColor) = ("PERFECT", Color.cyan);
+            else if (error <= 80) (grade, timingColor) = ("GREAT", Color.green);
+            else if (error <= 120) (grade, timingColor) = ("GOOD", Color.yellow);
+            else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
+
+            string direction = Math.Abs(ms) < .5 ? "" : ms < 0 ? "EARLY" : "LATE";
+            timing = $"{grade}   {direction}   {ms:+0;-0;0} ms";
+        }
+
+        void DrawTiming(double now)
+        {
+            if (timing == null || now >= tapUntil + .65) return;
+            timingStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
+            float width = Mathf.Min(Screen.width * .78f, Screen.height * 1.24f);
+            timingStyle.fontSize = Mathf.Clamp((int)(width / 32), 12, 32);
+            timingStyle.normal.textColor = timingColor;
+            float height = timingStyle.fontSize * 2;
+            var rect = new Rect((Screen.width - width) / 2,
+                Screen.height * .88f - width * .07f - height, width, height);
+            GUI.Box(rect, GUIContent.none);
+            GUI.Label(rect, timing, timingStyle);
+        }
+
         void OnGUI()
         {
             double now = SongTime;
             if (playing && Event.current.type == EventType.Repaint)
+            {
                 RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity,
-                    AudioSettings.dspTime < tapUntil);
+                    now < tapUntil);
+                DrawTiming(now);
+            }
             double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 101), "");
