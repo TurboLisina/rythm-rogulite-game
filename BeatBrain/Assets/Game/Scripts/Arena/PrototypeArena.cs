@@ -18,7 +18,6 @@ namespace BeatBrain
 
         void Awake()
         {
-            gameObject.AddComponent<SongClock>();
             view = GetComponent<Camera>();
             view.orthographic = true;
             view.orthographicSize = 6;
@@ -27,6 +26,7 @@ namespace BeatBrain
 
             BuildRoom();
             BuildPlayer();
+            gameObject.AddComponent<SongClock>().Bind(view, player.transform);
         }
 
         void BuildRoom()

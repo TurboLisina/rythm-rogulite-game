@@ -12,7 +12,18 @@ namespace BeatBrain
         const double Lead = 0.3;
         const double TickAhead = 0.12;
         readonly AudioSource[] ticks = new AudioSource[2];
+        Camera view;
+        Transform player;
+        AudioSource feedback;
+        AudioClip hitSound;
         AudioSource song;
+
+        internal void Bind(Camera camera, Transform hero)
+        {
+            view = camera;
+            player = hero;
+        }
+
         AudioClip click;
         double start;
         double offset = .050;
@@ -56,6 +67,17 @@ namespace BeatBrain
                 ticks[i] = Source();
                 ticks[i].clip = click;
             }
+            feedback = Source();
+            var hit = new float[rate / 10];
+            for (int i = 0; i < hit.Length; i++)
+            {
+                float t = (float)i / rate;
+                float envelope = Mathf.Min(1f, 900f * t) * Mathf.Exp(-48f * t);
+                hit[i] = envelope * (.36f * Mathf.Sin(2 * Mathf.PI * 820 * t)
+                    + .13f * Mathf.Sin(2 * Mathf.PI * 2050 * t));
+            }
+            hitSound = AudioClip.Create("Hit", hit.Length, 1, rate, false);
+            hitSound.SetData(hit, 0);
             Restart(false);
             string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "80.mp3"));
             if (!File.Exists(file))
@@ -78,6 +100,7 @@ namespace BeatBrain
         void Restart(bool useTrack)
         {
             if (useTrack && !song.clip) return;
+            feedback.Stop();
             song.Stop();
             foreach (var tick in ticks) tick.Stop();
             track = useTrack;
@@ -162,11 +185,17 @@ namespace BeatBrain
             else if (error <= 120) (grade, timingColor) = ("GOOD", Color.yellow);
             else (grade, timingColor) = ("MISS", new Color(1f, .32f, .42f));
 
+            if (error <= 120)
+            {
+                feedback.pitch = error <= 40 ? 1.2f : error <= 80 ? 1f : .8f;
+                feedback.PlayOneShot(hitSound);
+            }
+
             string direction = Math.Abs(ms) < .5 ? "" : ms < 0 ? "EARLY" : "LATE";
             timing = $"{grade}   {direction}   {ms:+0;-0;0} ms";
         }
 
-        void DrawTiming(double now)
+        void DrawTiming(double now, Rect lane)
         {
             if (timing == null || now >= tapUntil + .65) return;
             timingStyle ??= new GUIStyle(GUI.skin.label)
@@ -174,25 +203,34 @@ namespace BeatBrain
                 alignment = TextAnchor.MiddleCenter,
                 fontStyle = FontStyle.Bold
             };
-            float width = Mathf.Min(Screen.width * .78f, Screen.height * 1.24f);
-            timingStyle.fontSize = Mathf.Clamp((int)(width / 32), 12, 32);
+            timingStyle.fontSize = Mathf.Clamp((int)(lane.width / 16), 12, 21);
             timingStyle.normal.textColor = timingColor;
             float height = timingStyle.fontSize * 2;
-            var rect = new Rect((Screen.width - width) / 2,
-                Screen.height * .88f - width * .07f - height, width, height);
-            GUI.Box(rect, GUIContent.none);
+            var rect = new Rect(lane.x, lane.y - height - 6, lane.width, height);
+            GUI.color = new Color(0, 0, 0, .94f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = Color.white;
             GUI.Label(rect, timing, timingStyle);
         }
 
         void OnGUI()
         {
             double now = SongTime;
-            if (playing && Event.current.type == EventType.Repaint)
+            bool hidePanel = false;
+            if (playing && player && view && Event.current.type == EventType.Repaint)
             {
+                Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.28f);
+                float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .31f, 190, 420));
+                float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
+                float y = Mathf.Clamp(Screen.height - p.y, w * .21f + 10, Screen.height - w * .08f);
+                var lane = new Rect(x - w / 2, y - w * .05f, w, w * .1f);
+                float flash = Mathf.Clamp01((float)(tapUntil + .09 - now) / .18f);
                 RhythmLane.Draw(this, now, track ? song.clip.length : double.PositiveInfinity,
-                    now < tapUntil);
-                DrawTiming(now);
+                    lane, flash, timingColor);
+                DrawTiming(now, lane);
+                hidePanel = lane.x < 385 && lane.y < 170;
             }
+            if (hidePanel) return;
             double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 101), "");
@@ -217,6 +255,7 @@ namespace BeatBrain
         {
             if (song && song.clip) Destroy(song.clip);
             if (click) Destroy(click);
+            if (hitSound) Destroy(hitSound);
         }
     }
 }
