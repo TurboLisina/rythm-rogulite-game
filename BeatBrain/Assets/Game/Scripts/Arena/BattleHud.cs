@@ -153,6 +153,21 @@ namespace BeatBrain
             for (int i = 0; i < ArenaBattle.WaveBeats; i++)
                 Fill(right + 12 + i * 9, 102, 6, 3, i < battle.BeatsLeft ? Gold : Panel);
 
+            if (battle.Phase != SongPhase.None)
+            {
+                string phaseName = battle.Phase switch
+                {
+                    SongPhase.Intro => "ВСТУПЛЕНИЕ",
+                    SongPhase.Chorus => "ПРИПЕВ",
+                    SongPhase.Verse => "КУПЛЕТ",
+                    SongPhase.Break => "ПЕРЕДЫШКА",
+                    SongPhase.Climax => "КУЛЬМИНАЦИЯ",
+                    _ => ""
+                };
+                Fill(right, 112, 165, 25, Ink);
+                Label(right + 12, 112, 145, 25, phaseName, 12, Mint);
+            }
+
             if (battle.BossIncoming || battle.BossAlive)
             {
                 float w = Mathf.Min(330, width - 48);
@@ -211,7 +226,7 @@ namespace BeatBrain
                     bool dual = item.kind == PrototypeArena.WeaponKind.DualPistols;
                     string name = WeaponName(item.kind);
                     float x = Mathf.Clamp(pos.x - 65, 8, width - 138);
-                    float top = Mathf.Clamp(pos.y - 72, 118, height - 38);
+                    float top = Mathf.Clamp(pos.y - 72, battle.Phase == SongPhase.None ? 118 : 142, height - 38);
                     var label = new Rect(x, top, 130, 25);
                     if (i > 0 && label.Overlaps(previousLabel))
                         label.y += top + 55 < height ? 28 : -28;

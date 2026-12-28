@@ -93,12 +93,21 @@ namespace BeatBrain
                 entranceBeat = Mathf.Max(0, beat) + 3;
         }
 
-        void SpeakerEntrance(int current, int total, Vector2 hero)
+        void SpeakerEntrance(int current, int total, Vector2 hero, double trackSeconds, double period, double endTime)
         {
             if (BossAppeared) return;
-            if (entranceBeat < 0 && total >= 8)
-                entranceBeat = Mathf.Max(total / 2, total - ClimaxBeats);
-            if (entranceBeat < 0 || current < entranceBeat - 2) return;
+            // F12 sets entranceBeat explicitly, even on an excerpt of 80.mp3.
+            bool timed = entranceBeat < 0 && !double.IsNaN(trackSeconds);
+            if (timed)
+            {
+                if (endTime <= Track80.ClimaxStart || trackSeconds < Track80.ClimaxStart - 2 * period) return;
+            }
+            else
+            {
+                if (entranceBeat < 0 && total >= 8)
+                    entranceBeat = Mathf.Max(total / 2, total - ClimaxBeats);
+                if (entranceBeat < 0 || current < entranceBeat - 2) return;
+            }
             if (!BossIncoming)
             {
                 Vector2 spot = SpawnPoint(hero);
@@ -107,7 +116,7 @@ namespace BeatBrain
                 entrance.gameObject.SetActive(true);
             }
             entrance.Rotate(0, 0, 80 * Time.deltaTime);
-            if (current < entranceBeat) return;
+            if (timed ? trackSeconds < Track80.ClimaxStart : current < entranceBeat) return;
             BossAppeared = true;
             entrance.gameObject.SetActive(false);
             Speaker.Place(entrance.position);

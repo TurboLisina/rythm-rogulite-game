@@ -114,6 +114,9 @@ namespace BeatBrain
         readonly Enemy[] enemies = new Enemy[BossSlot + 1];
         readonly Enemy[] pending = new Enemy[MaxLiving];
         int hunterPhase, supportPhase;
+        int introArrivals, verseArrivals;
+        double beatZeroSeconds, beatPeriod;
+        public SongPhase Phase { get; private set; }
         readonly Bolt[] bolts = new Bolt[144];
         readonly Vector2 limits;
         int boltIndex, beat, cycle, nextSpawnId;
@@ -442,6 +445,8 @@ namespace BeatBrain
             LeftAmmo = RightAmmo = PistolSize;
             ResetSpeaker();
             hunterPhase = supportPhase = pendingCount = 0;
+            introArrivals = verseArrivals = 0;
+            Phase = SongPhase.None;
             foreach (var e in enemies) e.reserved = false;
             foreach (var portal in portals) portal.gameObject.SetActive(false);
             HideSlam();
@@ -779,7 +784,10 @@ namespace BeatBrain
         void PreparePortals(int at, Vector2 hero)
         {
             int wave = at / WaveBeats, local = at % WaveBeats;
-            int arrivals = ArrivalsBefore(wave, local + 1) - ArrivalsBefore(wave, local);
+            // The portal is announced one beat early. Filter by arrival, not announcement.
+            SongPhase arrival = Track80.PhaseAt(beatZeroSeconds + at * beatPeriod);
+            int arrivals = arrival == SongPhase.Break ? 0 :
+                ArrivalsBefore(wave, local + 1) - ArrivalsBefore(wave, local);
             int room = MaxLiving - (BossAppeared ? 0 : 1);
             foreach (var e in enemies)
                 if (e.hp > 0) room--;
@@ -790,6 +798,8 @@ namespace BeatBrain
             {
                 Enemy next = Reinforcement(wave, first + j);
                 if (next == null) continue;
+                if (arrival == SongPhase.Intro && introArrivals++ % 2 != 0) continue;
+                if (arrival == SongPhase.Verse && verseArrivals++ % 3 == 2) continue;
                 if (BossAlive && supportPhase++ % 2 != 0) continue;
                 next.reserved = true;
                 pending[count++] = next;
@@ -821,6 +831,7 @@ namespace BeatBrain
             {
                 Enemy enemy = pending[i];
                 enemy.reserved = false;
+                if (Phase == SongPhase.Break) continue;
                 enemy.spawnId = ++nextSpawnId;
                 ClearWarning(enemy);
                 enemy.Place(portals[i].position);
@@ -1205,11 +1216,16 @@ namespace BeatBrain
             HideSlam();
         }
 
-        public void Step(double songBeat, int totalBeats, Vector2 hero, bool immune)
+        public void Step(double songBeat, int totalBeats, Vector2 hero, bool immune,
+            double trackSeconds, double period, double endTime)
         {
-            if (!Active || songBeat < 0 || Health == 0) return;
+            if (!Active || Health == 0) return;
+            Phase = Track80.PhaseAt(trackSeconds);
+            beatZeroSeconds = trackSeconds - songBeat * period;
+            beatPeriod = period;
+            if (songBeat < 0) return;
             int currentBeat = (int)songBeat;
-            SpeakerEntrance(currentBeat, totalBeats, hero);
+            SpeakerEntrance(currentBeat, totalBeats, hero, trackSeconds, period, endTime);
             Recover(currentBeat);
             while (currentBeat > beat) AdvanceWave(beat + 1, hero);
             for (int i = 0; i < pendingCount; i++) portals[i].Rotate(0, 0, 100f * Time.deltaTime);

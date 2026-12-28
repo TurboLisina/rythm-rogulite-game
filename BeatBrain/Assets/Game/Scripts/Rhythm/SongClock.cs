@@ -719,7 +719,8 @@ namespace BeatBrain
             {
                 double liveBeat = (now - delay - GridOffset) / Period - battleStart;
                 int totalBeats = track ? (int)Math.Ceiling((endTime - GridOffset) / Period - 1e-6) - battleStart : 0;
-                arena.Battle.Step(liveBeat, totalBeats, arena.Position, arena.Invulnerable);
+                arena.Battle.Step(liveBeat, totalBeats, arena.Position, arena.Invulnerable,
+                    track && !cmh ? now : double.NaN, Period, endTime);
                 if (arena.Battle.Health == 0)
                 {
                     FinishBattle(false);

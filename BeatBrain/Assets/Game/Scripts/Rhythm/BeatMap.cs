@@ -4,6 +4,24 @@ using UnityEngine;
 
 namespace BeatBrain
 {
+    internal enum SongPhase { None, Intro, Chorus, Verse, Break, Climax }
+
+    // Recording timestamps are independent of BPM, note edits and input calibration.
+    internal static class Track80
+    {
+        public const double ClimaxStart = 92;
+
+        public static SongPhase PhaseAt(double seconds)
+        {
+            if (double.IsNaN(seconds)) return SongPhase.None;
+            if (seconds < 25) return SongPhase.Intro;
+            if (seconds < 47) return SongPhase.Chorus;
+            if (seconds < 72) return SongPhase.Verse;
+            if (seconds < ClimaxStart) return SongPhase.Break;
+            return SongPhase.Climax;
+        }
+    }
+
     [Serializable]
     public sealed class BeatMap
     {
