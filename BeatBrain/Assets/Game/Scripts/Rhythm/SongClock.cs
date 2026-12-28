@@ -21,7 +21,6 @@ namespace BeatBrain
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
         int lastDash, lastShot;
-        bool noTimingTarget;
         AudioSource dryFire;
         PrototypeArena arena;
         float deviation;
@@ -245,7 +244,6 @@ namespace BeatBrain
             endTime = track ? Math.Min(song.clip.length, SlotTime(end)) : double.PositiveInfinity;
             combo = 0;
             lastDash = lastShot = -1;
-            noTimingTarget = false;
             battleStart = first / BeatMap.Slots;
             arena.ResetCombat(track && !preview);
             double launch = AudioSettings.dspTime + (listen ? .10 : Lead);
@@ -547,42 +545,28 @@ namespace BeatBrain
                 nearest = time;
                 chosen = slot;
             }
-            if (dash && (chosen < 0 || chosen % BeatMap.Slots != 0)) return;
-            if (chosen < 0)
-            {
-                if (now < BeatTime(0) || now >= endTime) return;
-                combo = 0;
-                noTimingTarget = true;
-                timing = judgement = "MISS";
-                timingColor = new Color(1f, .32f, .42f);
-                tapUntil = now + .23;
-                if (arena.Battle.Active) hud.Record("MISS", combo);
-                arena.Fire(3, timingColor);
-                return;
-            }
+            // No free shots in rests or before the metronome starts.
+            if (chosen < 0 || Math.Abs(now - nearest) > Period * .5 + 1e-9) return;
+            if (dash && chosen % BeatMap.Slots != 0) return;
             double ms = (now - nearest) * 1000;
             if (!dash && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
             double error = Math.Round(Math.Abs(ms), 6);
             bool inWindow = error <= Window * 1000;
-            bool paired = inWindow && Played(chosen);
-            if (dash && !inWindow) return;
-            if (inWindow)
+            bool paired = Played(chosen);
+            if (dash)
             {
-                // A shot and a dash can share a note, but never score it twice.
-                if (dash)
-                {
-                    if (chosen <= lastDash || (paired && chosen != lastShot)) return;
-                    if (!arena.Battle.TryDash(chosen / BeatMap.Slots - battleStart)) return;
-                    lastDash = chosen;
-                    arena.Dash();
-                }
-                else
-                {
-                    if (chosen <= lastShot || (paired && chosen != lastDash)) return;
-                    lastShot = chosen;
-                }
-                if (!paired) nextNote = chosen + 1;
+                if (!inWindow || chosen <= lastDash || (paired && chosen != lastShot)) return;
+                if (!arena.Battle.TryDash(chosen / BeatMap.Slots - battleStart)) return;
+                lastDash = chosen;
+                arena.Dash();
             }
+            else
+            {
+                // Both mouse buttons share one attempt per note, including a Miss.
+                if (chosen <= lastShot || (paired && (!inWindow || chosen != lastDash))) return;
+                lastShot = chosen;
+            }
+            if (!paired) nextNote = chosen + 1;
 
             string grade;
             Color color;
@@ -600,7 +584,6 @@ namespace BeatBrain
             combo = inWindow ? combo + 1 : 0;
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
-            noTimingTarget = false;
             deviation = (float)ms;
             timingColor = color;
 
@@ -632,7 +615,7 @@ namespace BeatBrain
                 timingStyle.normal.textColor = timingColor;
                 bool simple = usingReticle && !debug;
                 if (simple) RhythmLane.ComboBadge(new Rect(area.x, area.y, area.width, 25));
-                else RhythmLane.Result(area, deviation, timingColor, noTimingTarget);
+                else RhythmLane.Result(area, deviation, timingColor);
                 float width = combo > 0 ? area.width * .76f : area.width;
                 GUI.Label(new Rect(area.x, area.y, width, 25), simple ? judgement : timing, timingStyle);
             }
