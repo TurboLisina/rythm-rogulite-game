@@ -31,7 +31,13 @@ namespace BeatBrain
         const int RecoveryBeats = 4;
         readonly Transform pickup;
         int rechargeAt;
-        public int Ammo { get; private set; }
+        const int Shells = 12;
+        int rounds = Magazine, shells = Shells;
+        public bool Shotgun { get; private set; }
+        public int Capacity => Shotgun ? Shells : Magazine;
+        public int Ammo => Shotgun ? shells : rounds;
+        public bool HasPickup => rounds == 0 || shells == 0;
+        public void SwitchWeapon() => Shotgun = !Shotgun;
         public int Charges { get; private set; }
         public Vector2 PickupPosition => pickup.position;
         float hurtUntil;
@@ -42,7 +48,7 @@ namespace BeatBrain
         public ArenaBattle(PrototypeArena arena, Vector2 walls)
         {
             limits = walls - Vector2.one * .65f;
-            pickup = new GameObject("Spare machine gun").transform;
+            pickup = new GameObject("Ammo case").transform;
             pickup.SetParent(root, false);
             arena.Box(pickup, "Frame", 0, 0, 1.24f, .82f, 0x59F5D1, 4);
             arena.Box(pickup, "Case", 0, 0, 1.14f, .72f, 0x091C28, 5);
@@ -97,9 +103,11 @@ namespace BeatBrain
         public void Reset(bool enabled)
         {
             root.gameObject.SetActive(enabled);
+            Shotgun = false;
+            rounds = Magazine;
+            shells = Shells;
             if (!enabled) return;
             Health = 100;
-            Ammo = Magazine;
             Charges = MaxDashes;
             rechargeAt = 0;
             pickup.gameObject.SetActive(false);
@@ -118,7 +126,8 @@ namespace BeatBrain
         public void SpendRound(Vector2 hero)
         {
             if (Ammo <= 0) return;
-            Ammo--;
+            if (Shotgun) shells--;
+            else rounds--;
             if (Ammo > 0) return;
             Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
             pickup.position = hero + inward * 2.6f;
@@ -126,12 +135,13 @@ namespace BeatBrain
         }
 
         public bool InReach(Vector2 hero) =>
-            Active && Ammo == 0 && (hero - PickupPosition).sqrMagnitude <= 1.5f * 1.5f;
+            Active && HasPickup && (hero - PickupPosition).sqrMagnitude <= 1.5f * 1.5f;
 
         public void Collect(Vector2 hero)
         {
             if (!InReach(hero)) return;
-            Ammo = Magazine;
+            if (rounds == 0) rounds = Magazine;
+            if (shells == 0) shells = Shells;
             pickup.gameObject.SetActive(false);
         }
 

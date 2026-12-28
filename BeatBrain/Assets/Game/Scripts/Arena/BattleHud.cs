@@ -106,9 +106,12 @@ namespace BeatBrain
             }
             Fill(123, y + 10, 1, 38, Panel);
             bool empty = !boosted && battle.Ammo == 0;
-            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : "ПУЛЕМЁТ", 12, boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
-            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
-                empty ? 15 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= 10 ? Gold : White);
+            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : battle.Shotgun ? "ДРОБОВИК" : "ПУЛЕМЁТ", 12, boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
+            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : $"{battle.Ammo} / {battle.Capacity}",
+                empty ? 15 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
+
+            Fill(127, y + 62, 134, 29, Ink);
+            Label(138, y + 62, 120, 29, battle.Shotgun ? "Q   ПУЛЕМЁТ" : "Q   ДРОБОВИК", 12, Muted);
 
             float right = width - 179;
             Fill(right, 14, 165, 58, Ink);
@@ -136,14 +139,14 @@ namespace BeatBrain
                 }
             }
 
-            if (battle.Ammo == 0)
+            if (battle.HasPickup)
             {
                 Vector2 pos = ScreenPoint(view, battle.PickupPosition, scale);
                 float x = Mathf.Clamp(pos.x - 70, 8, width - 148);
                 float top = Mathf.Clamp(pos.y - 72, 80, height - 38);
                 bool close = battle.InReach(arena.Position);
                 Fill(x, top, 140, 25, Ink);
-                Label(x, top, 140, 25, close ? "E   ПОДОБРАТЬ" : "ПУЛЕМЁТ", 13,
+                Label(x, top, 140, 25, close ? "E   ПОДОБРАТЬ" : "ПАТРОНЫ", 13,
                     close ? Mint : Gold, TextAnchor.MiddleCenter);
             }
             GUI.matrix = saved;

@@ -21,6 +21,7 @@ namespace BeatBrain
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
         double boostUntil = double.NegativeInfinity;
+        const int BoostStride = BeatMap.Slots / 2;
         int boostSlot, boostEndSlot;
         int lastDash, lastShot;
         AudioSource dryFire;
@@ -490,6 +491,10 @@ namespace BeatBrain
                 }
             }
             if (!playing) return;
+            var wheel = Mouse.current;
+            if (!listening && !calibrating && ((k != null && k.qKey.wasPressedThisFrame) ||
+                (wheel != null && wheel.scroll.ReadValue().y != 0)))
+                arena.SwitchWeapon();
             double now = SongTime;
             if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
@@ -557,7 +562,8 @@ namespace BeatBrain
             // Use the calibrated music grid even in rests. Never bank released shots.
             int slot = SlotAt(now + 1e-9);
             if (slot < boostSlot || slot >= boostEndSlot) return;
-            boostSlot = slot + 1;
+            slot -= (slot - boostSlot) % BoostStride;
+            boostSlot = slot + BoostStride;
             if (slot <= lastShot) return;
             var mouse = Mouse.current;
             if (!Application.isFocused || mouse == null ||
@@ -620,11 +626,10 @@ namespace BeatBrain
             if (activate)
             {
                 boostUntil = now + ArenaBattle.GodBpmDuration;
-                // Snap the opening shot to the nearest subdivision, even on a late Great.
-                double step = Period / BeatMap.Slots;
-                int first = SlotAt(now + step * .5);
-                boostSlot = dash ? first : first + 1;
-                boostEndSlot = first + (int)Math.Ceiling(ArenaBattle.GodBpmDuration / step - 1e-9);
+                // Anchor the half-beat cadence to the triggering note, including offbeats.
+                double step = Period * BoostStride / BeatMap.Slots;
+                boostSlot = dash ? chosen : chosen + BoostStride;
+                boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(ArenaBattle.GodBpmDuration / step - 1e-9);
             }
             if (!dash)
             {

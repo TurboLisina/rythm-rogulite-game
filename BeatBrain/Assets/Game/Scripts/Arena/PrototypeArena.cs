@@ -20,7 +20,7 @@ namespace BeatBrain
 
         Camera view;
         Rigidbody2D player;
-        Transform aim;
+        Transform aim, shotgunBarrel;
         SpriteRenderer fist;
         float punchUntil;
         Sprite pixel;
@@ -57,9 +57,10 @@ namespace BeatBrain
             public SpriteRenderer sprite;
             public Vector2 direction;
             public int damage;
+            public float remaining;
             public Vector2 halfSize;
         }
-        readonly Shot[] shots = new Shot[32];
+        readonly Shot[] shots = new Shot[64];
         int cursor;
         GameObject dummy;
         bool frozen;
@@ -134,6 +135,9 @@ namespace BeatBrain
             fist.enabled = false;
             Box(aim, "Barrel", .55f, 0, .52f, .14f, 0xD4FFFD, 5);
             Box(aim, "Tip", .82f, 0, .13f, .18f, 0x32F9EB, 6);
+            shotgunBarrel = Box(aim, "Shotgun", .61f, 0, .62f, .26f, 0xFF9235, 7);
+            Box(shotgunBarrel, "Rib", .1f, 0, .8f, .22f, 0x422535, 8);
+            shotgunBarrel.gameObject.SetActive(false);
         }
 
         void BuildRange()
@@ -157,6 +161,7 @@ namespace BeatBrain
         {
             frozen = false;
             Battle.Reset(combat);
+            shotgunBarrel.gameObject.SetActive(false);
             aim.gameObject.SetActive(true);
             fist.enabled = false;
             punchUntil = 0;
@@ -184,8 +189,15 @@ namespace BeatBrain
             if (hp == 0) respawn = Time.time + .5f;
         }
 
-        internal void Fire(int damage, Color color, bool perfect = false,
-            WeaponKind weapon = WeaponKind.MachineGun, bool freeShot = false)
+        internal void SwitchWeapon()
+        {
+            Battle.SwitchWeapon();
+            shotgunBarrel.gameObject.SetActive(Battle.Shotgun);
+            aim.gameObject.SetActive(!Battle.Active || Battle.Ammo > 0);
+            fist.enabled = false;
+        }
+
+        internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false)
         {
             Vector2 origin = player.transform.position;
             Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
@@ -206,12 +218,30 @@ namespace BeatBrain
                 Battle.SpendRound(origin);
                 if (Battle.Ammo == 0) aim.gameObject.SetActive(false);
             }
+            if (!Battle.Shotgun)
+            {
+                Launch(origin, dir, damage, color, perfect, WeaponKind.MachineGun);
+                return;
+            }
+
+            int pelletDamage = perfect ? 6 : damage >= 10 ? 4 : 1;
+            for (int i = -2; i <= 2; i++)
+            {
+                Vector2 spread = Quaternion.Euler(0, 0, i * 7f) * (Vector3)dir;
+                Launch(origin, spread, pelletDamage, color, perfect, WeaponKind.Shotgun);
+            }
+        }
+
+        void Launch(Vector2 origin, Vector2 dir, int damage, Color color, bool perfect, WeaponKind weapon)
+        {
             ref Shot shot = ref shots[cursor];
             cursor = (cursor + 1) % shots.Length;
             shot.direction = dir;
             shot.damage = damage;
+            shot.remaining = weapon == WeaponKind.Shotgun ? 7f : float.PositiveInfinity;
             // Pooled shots must reset both their sprite and hit area on every use.
-            Vector2 size = BaseShotSize * (perfect ? perfectShotScale.For(weapon) : 1f);
+            Vector2 size = weapon == WeaponKind.Shotgun ? new Vector2(.18f, .13f) : BaseShotSize;
+            if (perfect) size *= perfectShotScale.For(weapon);
             shot.halfSize = size * .5f;
             shot.sprite.transform.localScale = new Vector3(size.x, size.y, 1);
             shot.sprite.color = color;
@@ -237,6 +267,8 @@ namespace BeatBrain
 
         void Advance(ref Shot shot, float distance)
         {
+            distance = Mathf.Min(distance, shot.remaining);
+            shot.remaining -= distance;
             Vector2 from = shot.sprite.transform.position;
             Vector2 end = from + shot.direction * distance;
             // Test the whole traveled segment, including the barrel at spawn.
@@ -252,14 +284,14 @@ namespace BeatBrain
                 return;
             }
             shot.sprite.transform.position = end;
-            if (Mathf.Abs(end.x) >= HalfWidth || Mathf.Abs(end.y) >= HalfHeight)
+            if (shot.remaining <= 0 || Mathf.Abs(end.x) >= HalfWidth || Mathf.Abs(end.y) >= HalfHeight)
                 shot.sprite.enabled = false;
         }
 
         void Update()
         {
             if (fist.enabled && Time.time >= punchUntil) fist.enabled = false;
-            if (Battle.Active && Battle.Ammo == 0 && Keyboard.current != null &&
+            if (Battle.Active && Battle.HasPickup && Keyboard.current != null &&
                 Keyboard.current.eKey.wasPressedThisFrame)
             {
                 Battle.Collect(player.position);
