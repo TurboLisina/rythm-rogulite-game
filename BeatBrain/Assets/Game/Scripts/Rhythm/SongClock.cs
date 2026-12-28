@@ -60,9 +60,7 @@ namespace BeatBrain
                 }
                 lastSpecial = null;
                 if (!battle.Dual) continue;
-                if (!arena.Battle.LeftLoaded) inputs[index] = NoteInput.Right;
-                else if (!arena.Battle.RightLoaded) inputs[index] = NoteInput.Left;
-                else inputs[index] = pistolIndex++ % 2 == 0 ? NoteInput.Right : NoteInput.Left;
+                inputs[index] = pistolIndex++ % 2 == 0 ? NoteInput.Right : NoteInput.Left;
             }
         }
 
@@ -876,7 +874,7 @@ namespace BeatBrain
                 else if (releasing && shotgunCharge && arena.Battle.Shotgun)
                     arena.Fire(damage, color, perfect, freeShot: activate, charged: true);
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
-                else arena.Fire(damage, color, perfect, input: input);
+                else arena.Fire(damage, color, perfect, input: input, great: inWindow && !perfect);
             }
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;

@@ -118,11 +118,11 @@ namespace BeatBrain
             string weapon = battle.Unarmed ? "КУЛАКИ" : battle.Shotgun ? "ДРОБОВИК" : WeaponName(battle.Primary);
             int reserve = Mathf.Max(0, battle.Ammo - battle.Capacity);
             string status = battle.Unarmed ? "Ближний бой" : empty ? "ЛКМ  БРОСОК" :
-                battle.InfiniteAmmo ? "∞" : battle.Dual ? $"Л {battle.LeftAmmo}  П {battle.RightAmmo}" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
+                battle.InfiniteAmmo ? "∞" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
             Label(138, y + 5, 116, 19, boosted ? "БОГ BPM" : weapon, 12,
                 boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
             Label(138, y + 22, 118, 29, boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : status,
-                empty || battle.Dual ? 15 : reserve > 0 ? 18 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
+                empty ? 15 : reserve > 0 ? 18 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
 
             Fill(127, y + 62, 134, 29, Ink);
             string swap = battle.Shotgun ? "Q   " + WeaponName(battle.Primary) : "Q   ДРОБОВИК";
@@ -219,7 +219,7 @@ namespace BeatBrain
                     var item = battle.Pickups[i];
                     if (!item.Visible) continue;
                     Vector2 pos = ScreenPoint(view, item.Position, scale);
-                    int reward = item.bonus > 0 ? item.bonus : battle.AmmoReward(item.kind);
+                    int reward = battle.AmmoReward(item);
                     bool shotgun = item.kind == PrototypeArena.WeaponKind.Shotgun;
                     bool dual = item.kind == PrototypeArena.WeaponKind.DualPistols;
                     string name = WeaponName(item.kind);

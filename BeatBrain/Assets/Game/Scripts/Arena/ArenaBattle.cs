@@ -83,9 +83,10 @@ namespace BeatBrain
         readonly System.Collections.Generic.List<ThrownGun> thrown = new System.Collections.Generic.List<ThrownGun>();
         readonly PrototypeArena world;
         public readonly ArenaLayout Layout;
-        bool hasGun = true, hasShotgun = true;
-        public bool Unarmed => !hasGun && !hasShotgun;
-        public bool CanSwitch => hasGun && hasShotgun;
+        readonly List<WeaponKind> weapons = new List<WeaponKind> { WeaponKind.MachineGun, WeaponKind.Shotgun };
+        readonly HashSet<WeaponKind> discarded = new HashSet<WeaponKind>();
+        public bool Unarmed => weapons.Count == 0;
+        public bool CanSwitch => weapons.Contains(Primary) && weapons.Contains(WeaponKind.Shotgun);
 
         readonly Transform root = new GameObject("Battle").transform;
         // Reserve enough hunters to fill the cap even when every specialist survives.
@@ -154,10 +155,9 @@ namespace BeatBrain
         readonly Sprite auraSprite;
         double rechargeAt;
         const int Shells = 12;
-        const int PistolSize = 24;
+        const int PistolSize = 48;
         int rounds = Magazine, shells = Shells;
-        public int LeftAmmo { get; private set; } = PistolSize;
-        public int RightAmmo { get; private set; } = PistolSize;
+        int pistolRounds = PistolSize;
         const int GrenadeSize = 12;
         int grenades = GrenadeSize;
         public WeaponKind Primary { get; private set; } = WeaponKind.MachineGun;
@@ -166,16 +166,16 @@ namespace BeatBrain
         public bool Dual => DualLoadout && !Shotgun && !Unarmed;
         public void SelectPrimary(WeaponKind kind)
         {
-            if (!hasGun) return;
+            // Keep the prototype shortcuts, but a thrown gun must first be recovered.
+            if (discarded.Contains(kind)) return;
+            if (!weapons.Contains(kind)) weapons.Add(kind);
             Primary = kind;
             Shotgun = false;
         }
         public bool Shotgun { get; private set; }
-        public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Dual ? 2 * PistolSize : Magazine;
+        public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Dual ? PistolSize : Magazine;
         public bool InfiniteAmmo { get; set; }
-        public bool LeftLoaded => InfiniteAmmo || LeftAmmo > 0;
-        public bool RightLoaded => InfiniteAmmo || RightAmmo > 0;
-        public int Ammo => InfiniteAmmo && !Unarmed ? Capacity : Shotgun ? shells : Launcher ? grenades : Dual ? LeftAmmo + RightAmmo : rounds;
+        public int Ammo => Unarmed ? 0 : InfiniteAmmo ? Capacity : Shotgun ? shells : Launcher ? grenades : Dual ? pistolRounds : rounds;
         public bool HasPickup
         {
             get
@@ -185,17 +185,18 @@ namespace BeatBrain
                 return false;
             }
         }
-        public int AmmoReward(WeaponKind kind)
+        public int AmmoReward(WeaponPickup item)
         {
-            switch (kind)
+            if (!weapons.Contains(item.kind)) return 0;
+            if (item.bonus > 0) return item.bonus;
+            return item.kind switch
             {
-                case WeaponKind.DualPistols when hasGun || !DualLoadout: return LeftAmmo == 0 || RightAmmo == 0
-                    ? (LeftAmmo == 0 ? PistolSize : 0) + (RightAmmo == 0 ? PistolSize : 0) : 12;
-                case WeaponKind.Grenade when hasGun || Primary != kind: return grenades == 0 ? GrenadeSize : 3;
-                case WeaponKind.MachineGun when hasGun || Primary != kind: return rounds == 0 ? Magazine : Magazine / 4;
-                case WeaponKind.Shotgun when hasShotgun: return shells == 0 ? Shells : Shells / 4;
-                default: return 0;
-            }
+                WeaponKind.DualPistols => pistolRounds == 0 ? PistolSize : PistolSize / 4,
+                WeaponKind.Grenade => grenades == 0 ? GrenadeSize : GrenadeSize / 4,
+                WeaponKind.MachineGun => rounds == 0 ? Magazine : Magazine / 4,
+                WeaponKind.Shotgun => shells == 0 ? Shells : Shells / 4,
+                _ => 0
+            };
         }
         public void SwitchWeapon()
         {
@@ -218,7 +219,7 @@ namespace BeatBrain
                 MakePickup(WeaponKind.DualPistols), MakePickup(WeaponKind.Grenade) };
             drops[0].bonus = Magazine / 4;
             drops[1].bonus = Shells / 4;
-            drops[2].bonus = 12;
+            drops[2].bonus = PistolSize / 4;
             drops[3].bonus = 3;
             Layout = new ArenaLayout(world, root, drops);
             for (int i = 0; i < medkits.Length; i++) medkits[i] = MakeMedkit();
@@ -486,14 +487,17 @@ namespace BeatBrain
             root.gameObject.SetActive(enabled);
             LastMedkit = float.NegativeInfinity;
             foreach (var gun in thrown) gun.Hide();
-            hasGun = hasShotgun = true;
+            weapons.Clear();
+            weapons.Add(WeaponKind.MachineGun);
+            weapons.Add(WeaponKind.Shotgun);
+            discarded.Clear();
             Shotgun = false;
             rounds = Magazine;
             shells = Shells;
             Primary = WeaponKind.MachineGun;
             grenades = GrenadeSize;
             foreach (var f in flights) if (f != null) f.body.gameObject.SetActive(false);
-            LeftAmmo = RightAmmo = PistolSize;
+            pistolRounds = PistolSize;
             ResetSpeaker();
             hunterPhase = supportPhase = pendingCount = 0;
             introArrivals = verseArrivals = 0;
@@ -509,6 +513,8 @@ namespace BeatBrain
             if (!enabled) return;
             Layout.Generate();
             PlaceMedkits();
+            DropCase(new Vector2(-10, 0), WeaponKind.DualPistols);
+            DropCase(new Vector2(10, 0), WeaponKind.Grenade);
             Health = 100;
             DamageTaken = perfectShots = 0;
             Kills = boltIndex = cycle = 0;
@@ -527,17 +533,10 @@ namespace BeatBrain
             if (InfiniteAmmo || Ammo <= 0) return;
             if (Shotgun) shells--;
             else if (Launcher) grenades--;
+            else if (Dual) pistolRounds--;
             else rounds--;
             if (Ammo > 0) return;
             DropCase(hero, Shotgun ? WeaponKind.Shotgun : Primary);
-        }
-
-        public void SpendPistols(Vector2 hero, bool left, bool right)
-        {
-            if (InfiniteAmmo) return;
-            if (left && LeftAmmo > 0) LeftAmmo--;
-            if (right && RightAmmo > 0) RightAmmo--;
-            if (LeftAmmo == 0 || RightAmmo == 0) DropCase(hero, WeaponKind.DualPistols);
         }
 
         void DropCase(Vector2 hero, WeaponKind kind)
@@ -593,50 +592,28 @@ namespace BeatBrain
             CollectMedkit(hero);
             var item = NearestPickup(hero);
             if (item == null) return false;
-            if (item.bonus > 0)
-            {
-                switch (item.kind)
-                {
-                    case WeaponKind.MachineGun: rounds += item.bonus; break;
-                    case WeaponKind.Shotgun: shells += item.bonus; break;
-                    case WeaponKind.DualPistols: LeftAmmo += item.bonus / 2; RightAmmo += item.bonus / 2; break;
-                    case WeaponKind.Grenade: grenades += item.bonus; break;
-                }
-                item.body.gameObject.SetActive(false);
-                return true;
-            }
-            int reward = AmmoReward(item.kind);
-            bool equip = reward == 0 && (Unarmed || Ammo == 0);
-            // Ammo includes overflow. A recovered weapon keeps any rounds it had when thrown.
+            int reward = AmmoReward(item);
+            bool acquired = !weapons.Contains(item.kind);
             switch (item.kind)
             {
-                case WeaponKind.MachineGun:
-                    rounds = reward > 0 ? rounds + reward : (rounds == 0 ? Magazine : rounds);
-                    if (Primary == item.kind) hasGun = true;
-                    break;
-                case WeaponKind.Grenade:
-                    grenades = reward > 0 ? grenades + reward : (grenades == 0 ? GrenadeSize : grenades);
-                    if (Primary == item.kind) hasGun = true;
-                    break;
-                case WeaponKind.DualPistols:
-                    if (reward == 12) { LeftAmmo += 6; RightAmmo += 6; }
-                    else
-                    {
-                        if (LeftAmmo == 0) LeftAmmo = PistolSize;
-                        if (RightAmmo == 0) RightAmmo = PistolSize;
-                    }
-                    if (DualLoadout) hasGun = true;
-                    break;
-                case WeaponKind.Shotgun:
-                    shells = hasShotgun ? shells + reward : (shells == 0 ? Shells : shells);
-                    hasShotgun = true;
-                    break;
-                default:
-                    return false;
+                case WeaponKind.MachineGun: rounds = Refill(rounds, Magazine); break;
+                case WeaponKind.Shotgun: shells = Refill(shells, Shells); break;
+                case WeaponKind.DualPistols: pistolRounds = Refill(pistolRounds, PistolSize); break;
+                case WeaponKind.Grenade: grenades = Refill(grenades, GrenadeSize); break;
+                default: return false;
             }
-            if (equip) Shotgun = item.kind == WeaponKind.Shotgun;
+            if (acquired)
+            {
+                discarded.Remove(item.kind);
+                weapons.Add(item.kind);
+                Shotgun = item.kind == WeaponKind.Shotgun;
+                if (!Shotgun) Primary = item.kind;
+            }
             item.body.gameObject.SetActive(false);
             return true;
+
+            int Refill(int current, int capacity) =>
+                acquired && current == 0 ? capacity : current + reward;
         }
 
         public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
@@ -658,9 +635,15 @@ namespace BeatBrain
             };
             if (Build.Has(Upgrade.Heavy)) gun.damage *= 2;
             gun.body.gameObject.SetActive(true);
-            if (Shotgun) hasShotgun = false;
-            else hasGun = false;
-            if (!Unarmed) Shotgun = hasShotgun;
+            WeaponKind lost = Shotgun ? WeaponKind.Shotgun : Primary;
+            weapons.Remove(lost);
+            discarded.Add(lost);
+            if (!weapons.Contains(Primary))
+            {
+                foreach (var kind in weapons)
+                    if (kind != WeaponKind.Shotgun) { Primary = kind; break; }
+            }
+            Shotgun = lost != WeaponKind.Shotgun && weapons.Contains(WeaponKind.Shotgun);
         }
 
         const float ThrowSpeed = 15f;
@@ -893,7 +876,13 @@ namespace BeatBrain
             }
 
             if (beat >= 0 && wave > beat / WaveBeats)
-                DropCase(hero, wave % 2 == 1 ? Primary : WeaponKind.Shotgun);
+                DropCase(hero, ((wave - 1) % 4) switch
+                {
+                    0 => WeaponKind.MachineGun,
+                    1 => WeaponKind.Shotgun,
+                    2 => WeaponKind.DualPistols,
+                    _ => WeaponKind.Grenade
+                });
             beat = current;
             PreparePortals(current + 1, hero);
         }
@@ -1020,28 +1009,34 @@ namespace BeatBrain
         }
 
         public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,
-            HashSet<int> hitTargets = null)
+            HashSet<int> hitTargets = null, int maxTargets = int.MaxValue)
         {
-            // Return true only if this projectile must stop at the nearest target.
-            Enemy nearest = null;
-            foreach (var enemy in enemies)
+            // A frame can cross several enemies. Spend limited hits in travel order.
+            while (true)
             {
-                if (enemy.hp == 0) continue;
-                float hit = halfSize == Vector2.zero
-                    ? HitDistance(from, dir, enemy.body.position, enemy.Radius + .055f)
-                    : ProjectileHit(from, dir, enemy.body.position, halfSize, enemy.Radius);
-                if (hit > distance || Layout.Blocked(from, enemy.position)) continue;
-                if (hitTargets != null)
+                Enemy nearest = null;
+                float closest = distance;
+                foreach (var enemy in enemies)
                 {
-                    if (hitTargets.Add(enemy.spawnId)) DamageEnemy(enemy, damage);
-                    continue;
+                    if (enemy.hp == 0 || (hitTargets != null && hitTargets.Contains(enemy.spawnId))) continue;
+                    float hit = halfSize == Vector2.zero
+                        ? HitDistance(from, dir, enemy.body.position, enemy.Radius + .055f)
+                        : ProjectileHit(from, dir, enemy.body.position, halfSize, enemy.Radius);
+                    if (hit > closest || Layout.Blocked(from, enemy.position)) continue;
+                    if (hitTargets != null && maxTargets == int.MaxValue)
+                    {
+                        hitTargets.Add(enemy.spawnId);
+                        DamageEnemy(enemy, damage);
+                        continue;
+                    }
+                    nearest = enemy;
+                    closest = hit;
                 }
-                nearest = enemy;
-                distance = hit;
+                if (nearest == null) return false;
+                hitTargets?.Add(nearest.spawnId);
+                DamageEnemy(nearest, damage);
+                if (hitTargets == null || hitTargets.Count >= maxTargets) return true;
             }
-            if (nearest == null) return false;
-            DamageEnemy(nearest, damage);
-            return true;
         }
 
         static void ClearWarning(Enemy e)
