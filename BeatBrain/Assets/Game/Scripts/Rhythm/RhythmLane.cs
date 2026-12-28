@@ -130,11 +130,6 @@ namespace BeatBrain
                     if (!spent && Math.Abs(left) <= SongClock.PerfectWindow) dotColor = note;
                     if (action != NoteInput.Right) Chevron(center, -distance, scale, note);
                     if (action != NoteInput.Left) Chevron(center, distance, scale, note);
-                    if (action == NoteInput.Both)
-                    {
-                        Chevron(center, -distance - 10 * scale, scale, note);
-                        Chevron(center, distance + 10 * scale, scale, note);
-                    }
                 }
                 if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }
@@ -257,7 +252,6 @@ namespace BeatBrain
         {
             NoteInput.Left => new Color32(64, 204, 255, 255),
             NoteInput.Right => Orange,
-            NoteInput.Both => new Color32(255, 97, 186, 255),
             _ => Lime
         };
 

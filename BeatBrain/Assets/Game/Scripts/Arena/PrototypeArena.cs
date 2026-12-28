@@ -293,7 +293,7 @@ namespace BeatBrain
             if (Battle.Dual)
             {
                 bool left = freeShot || ((input != NoteInput.Right || Battle.RightAmmo == 0) && Battle.LeftAmmo > 0);
-                bool right = freeShot || ((input == NoteInput.Right || input == NoteInput.Both || !left) && Battle.RightAmmo > 0);
+                bool right = freeShot || ((input == NoteInput.Right || !left) && Battle.RightAmmo > 0);
                 if (left || right)
                 {
                     if (Battle.Active && !freeShot) Battle.SpendPistols(origin, left, right);
