@@ -21,7 +21,7 @@ namespace BeatBrain
 
         Camera view;
         Rigidbody2D player;
-        Transform aim, shotgunBarrel, chargeFx, core;
+        Transform aim, shotgunBarrel, chargeFx, core, singleBarrel, pistols;
         readonly Transform[] motes = new Transform[8];
         float recoilUntil;
         SpriteRenderer fist;
@@ -160,8 +160,18 @@ namespace BeatBrain
             aim.SetParent(body, false);
             fist = Box(body, "Fist", 0, 0, .30f, .30f, 0x6BFFE8, 6).GetComponent<SpriteRenderer>();
             fist.enabled = false;
-            Box(aim, "Barrel", .55f, 0, .52f, .14f, 0xD4FFFD, 5);
-            Box(aim, "Tip", .82f, 0, .13f, .18f, 0x32F9EB, 6);
+            singleBarrel = new GameObject("Long gun").transform;
+            singleBarrel.SetParent(aim, false);
+            pistols = new GameObject("Dual pistols").transform;
+            pistols.SetParent(aim, false);
+            for (int hand = -1; hand <= 1; hand += 2)
+            {
+                Box(pistols, "Slide", .5f, hand * .27f, .43f, .14f, hand > 0 ? 0x40CCFF : 0xFF8823, 6);
+                Box(pistols, "Grip", .31f, hand * .27f, .14f, .18f, 0xECEAFF, 5);
+            }
+            pistols.gameObject.SetActive(false);
+            Box(singleBarrel, "Barrel", .55f, 0, .52f, .14f, 0xD4FFFD, 5);
+            Box(singleBarrel, "Tip", .82f, 0, .13f, .18f, 0x32F9EB, 6);
             shotgunBarrel = Box(aim, "Shotgun", .61f, 0, .62f, .26f, 0xFF9235, 7);
             Box(shotgunBarrel, "Rib", .1f, 0, .8f, .22f, 0x422535, 8);
             shotgunBarrel.gameObject.SetActive(false);
@@ -200,6 +210,8 @@ namespace BeatBrain
             DrawCharge(-1);
             shotgunBarrel.gameObject.SetActive(false);
             aim.gameObject.SetActive(true);
+            pistols.gameObject.SetActive(false);
+            singleBarrel.gameObject.SetActive(true);
             fist.enabled = false;
             punchUntil = 0;
             dummy.SetActive(!combat);
@@ -232,8 +244,10 @@ namespace BeatBrain
             RefreshWeapon();
         }
 
-        void RefreshWeapon()
+        internal void RefreshWeapon()
         {
+            singleBarrel.gameObject.SetActive(!Battle.Dual);
+            pistols.gameObject.SetActive(Battle.Dual);
             shotgunBarrel.gameObject.SetActive(Battle.Shotgun);
             aim.gameObject.SetActive(!Battle.Unarmed);
             fist.enabled = false;
@@ -272,10 +286,24 @@ namespace BeatBrain
         }
 
         internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false,
-            bool charged = false)
+            bool charged = false, NoteInput input = NoteInput.Any)
         {
             Vector2 origin = player.transform.position;
             Vector2 dir = AimDirection(origin);
+            if (Battle.Dual)
+            {
+                bool left = freeShot || ((input != NoteInput.Right || Battle.RightAmmo == 0) && Battle.LeftAmmo > 0);
+                bool right = freeShot || ((input == NoteInput.Right || input == NoteInput.Both || !left) && Battle.RightAmmo > 0);
+                if (left || right)
+                {
+                    if (Battle.Active && !freeShot) Battle.SpendPistols(origin, left, right);
+                    Vector2 offset = new Vector2(-dir.y, dir.x) * .27f;
+                    int power = perfect ? 20 : damage >= 10 ? 13 : 3;
+                    if (left) Launch(origin + offset, dir, power, color, perfect, WeaponKind.DualPistols);
+                    if (right) Launch(origin - offset, dir, power, color, perfect, WeaponKind.DualPistols);
+                }
+                return;
+            }
             if (Battle.Active && (!freeShot || Battle.Unarmed))
             {
                 if (Battle.Unarmed)

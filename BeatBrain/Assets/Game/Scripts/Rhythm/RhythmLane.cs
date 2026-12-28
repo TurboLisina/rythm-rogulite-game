@@ -108,7 +108,8 @@ namespace BeatBrain
                 float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04));
                 float alpha = fadeIn * (nearest ? 1f : .58f);
                 bool spent = clock.Played(slot);
-                Color note = hold ? HoldColor : NoteColor(clock, slot);
+                NoteInput action = hold ? NoteInput.Any : clock.InputFor(slot);
+                Color note = hold ? HoldColor : NoteColor(action);
                 if (hold)
                 {
                     bool holding = clock.ReleaseSlot == slot + BeatMap.Slots;
@@ -127,8 +128,13 @@ namespace BeatBrain
                 {
                     note.a = alpha * (spent ? .29f : 1f) * FadeOut(left);
                     if (!spent && Math.Abs(left) <= SongClock.PerfectWindow) dotColor = note;
-                    Chevron(center, -distance, scale, note);
-                    Chevron(center, distance, scale, note);
+                    if (action != NoteInput.Right) Chevron(center, -distance, scale, note);
+                    if (action != NoteInput.Left) Chevron(center, distance, scale, note);
+                    if (action == NoteInput.Both)
+                    {
+                        Chevron(center, -distance - 10 * scale, scale, note);
+                        Chevron(center, distance + 10 * scale, scale, note);
+                    }
                 }
                 if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }
@@ -247,11 +253,11 @@ namespace BeatBrain
             }
         }
 
-        static Color NoteColor(SongClock clock, int slot) => clock.Density(slot / 4) switch
+        static Color NoteColor(NoteInput input) => input switch
         {
-            -1 => new Color32(90, 197, 255, 255),
-            2 => Orange,
-            4 => new Color32(249, 146, 255, 255),
+            NoteInput.Left => new Color32(64, 204, 255, 255),
+            NoteInput.Right => Orange,
+            NoteInput.Both => new Color32(255, 97, 186, 255),
             _ => Lime
         };
 

@@ -96,10 +96,22 @@ namespace BeatBrain
         readonly Sprite auraSprite;
         int rechargeAt;
         const int Shells = 12;
+        const int PistolSize = 24;
         int rounds = Magazine, shells = Shells;
+        public int LeftAmmo { get; private set; } = PistolSize;
+        public int RightAmmo { get; private set; } = PistolSize;
+        public bool DualLoadout { get; private set; }
+        public bool Dual => DualLoadout && !Shotgun && !Unarmed;
+        WeaponKind Primary => DualLoadout ? WeaponKind.DualPistols : WeaponKind.MachineGun;
+        public void SelectPrimary(bool dual)
+        {
+            if (!hasGun) return;
+            DualLoadout = dual;
+            Shotgun = false;
+        }
         public bool Shotgun { get; private set; }
-        public int Capacity => Shotgun ? Shells : Magazine;
-        public int Ammo => Shotgun ? shells : rounds;
+        public int Capacity => Shotgun ? Shells : Dual ? 2 * PistolSize : Magazine;
+        public int Ammo => Shotgun ? shells : Dual ? LeftAmmo + RightAmmo : rounds;
         public bool HasPickup
         {
             get
@@ -113,7 +125,9 @@ namespace BeatBrain
         {
             switch (kind)
             {
-                case WeaponKind.MachineGun when hasGun: return rounds == 0 ? Magazine : Magazine / 4;
+                case WeaponKind.DualPistols when hasGun || !DualLoadout: return LeftAmmo == 0 || RightAmmo == 0
+                    ? (LeftAmmo == 0 ? PistolSize : 0) + (RightAmmo == 0 ? PistolSize : 0) : 12;
+                case WeaponKind.MachineGun when hasGun || DualLoadout: return rounds == 0 ? Magazine : Magazine / 4;
                 case WeaponKind.Shotgun when hasShotgun: return shells == 0 ? Shells : Shells / 4;
                 default: return 0;
             }
@@ -132,7 +146,7 @@ namespace BeatBrain
         {
             world = arena;
             limits = walls - Vector2.one * .65f;
-            pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun) };
+            pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun), MakePickup(WeaponKind.DualPistols) };
             auraTexture = MakeAuraTexture();
             auraSprite = Sprite.Create(auraTexture, new Rect(0, 0, auraTexture.width, auraTexture.height),
                 new Vector2(.5f, .5f), auraTexture.width, 0, SpriteMeshType.FullRect);
@@ -280,7 +294,7 @@ namespace BeatBrain
         WeaponPickup MakePickup(WeaponKind kind)
         {
             bool shotgun = kind == WeaponKind.Shotgun;
-            int color = shotgun ? 0xFF9235 : 0x59F5D1;
+            int color = shotgun ? 0xFF9235 : kind == WeaponKind.DualPistols ? 0xFF77C8 : 0x59F5D1;
             var pickup = new GameObject(kind + " pickup").transform;
             pickup.SetParent(root, false);
             world.Box(pickup, "Frame", 0, 0, 1.24f, .82f, color, 4);
@@ -348,6 +362,8 @@ namespace BeatBrain
             Shotgun = false;
             rounds = Magazine;
             shells = Shells;
+            DualLoadout = false;
+            LeftAmmo = RightAmmo = PistolSize;
             pendingBeat = -1;
             portal.gameObject.SetActive(false);
             HideSlam();
@@ -375,7 +391,14 @@ namespace BeatBrain
             if (Shotgun) shells--;
             else rounds--;
             if (Ammo > 0) return;
-            DropCase(hero, Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun);
+            DropCase(hero, Shotgun ? WeaponKind.Shotgun : Primary);
+        }
+
+        public void SpendPistols(Vector2 hero, bool left, bool right)
+        {
+            if (left && LeftAmmo > 0) LeftAmmo--;
+            if (right && RightAmmo > 0) RightAmmo--;
+            if (LeftAmmo == 0 || RightAmmo == 0) DropCase(hero, WeaponKind.DualPistols);
         }
 
         void DropCase(Vector2 hero, WeaponKind kind)
@@ -433,8 +456,17 @@ namespace BeatBrain
             switch (item.kind)
             {
                 case WeaponKind.MachineGun:
-                    rounds = hasGun ? rounds + reward : (rounds == 0 ? Magazine : rounds);
-                    hasGun = true;
+                    rounds = reward > 0 ? rounds + reward : (rounds == 0 ? Magazine : rounds);
+                    if (!DualLoadout) hasGun = true;
+                    break;
+                case WeaponKind.DualPistols:
+                    if (reward == 12) { LeftAmmo += 6; RightAmmo += 6; }
+                    else
+                    {
+                        if (LeftAmmo == 0) LeftAmmo = PistolSize;
+                        if (RightAmmo == 0) RightAmmo = PistolSize;
+                    }
+                    if (DualLoadout) hasGun = true;
                     break;
                 case WeaponKind.Shotgun:
                     shells = hasShotgun ? shells + reward : (shells == 0 ? Shells : shells);
@@ -451,7 +483,7 @@ namespace BeatBrain
         public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
         {
             if (!Active || Unarmed) return;
-            DropCase(origin, Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun);
+            DropCase(origin, Shotgun ? WeaponKind.Shotgun : Primary);
             var gun = AcquireGun(Shotgun);
             gun.age = gun.impact = 0;
             gun.origin = origin;
@@ -617,7 +649,7 @@ namespace BeatBrain
 
             // One alternating supply per wave after the opening wave, even with full magazines.
             if (beat >= 0 && current / WaveBeats > beat / WaveBeats)
-                DropCase(hero, current / WaveBeats % 2 == 1 ? WeaponKind.MachineGun : WeaponKind.Shotgun);
+                DropCase(hero, current / WaveBeats % 2 == 1 ? Primary : WeaponKind.Shotgun);
             beat = current;
             int next = IndexAt(current + 1);
             pendingBeat = next >= 0 && enemies[next].hp == 0 ? current + 1 : -1;
