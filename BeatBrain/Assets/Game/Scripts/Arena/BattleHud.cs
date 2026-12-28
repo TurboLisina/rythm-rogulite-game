@@ -23,7 +23,7 @@ namespace BeatBrain
         public void Record(string grade, int combo)
         {
             best = Mathf.Max(best, combo);
-            if (combo == ArenaBattle.GodBpmThreshold) activations++;
+            if (combo > 0 && combo % ArenaBattle.GodBpmThreshold == 0) activations++;
             if (grade == "PERFECT") perfect++;
             else if (grade == "GREAT") great++;
             else missed++;
@@ -72,7 +72,7 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        public void Draw(PrototypeArena arena, Camera view, Transform player, double left, bool debug, int combo)
+        public void Draw(PrototypeArena arena, Camera view, Transform player, double left, bool debug, int combo, double boostLeft)
         {
             var battle = arena.Battle;
             var saved = GUI.matrix;
@@ -95,17 +95,19 @@ namespace BeatBrain
                 if (amount > 0) Fill(30 + 8 * i, y + 38, 6 * amount, 8, life);
             }
             DrawCombo(y + 62, combo);
-            bool boosted = ArenaBattle.GodBpm(combo);
+            bool boosted = boostLeft > 0;
             if (combo > 0)
             {
-                float progress = Mathf.Clamp01((float)combo / ArenaBattle.GodBpmThreshold);
+                float progress = boosted
+                    ? Mathf.Clamp01((float)(boostLeft / ArenaBattle.GodBpmDuration))
+                    : (combo % ArenaBattle.GodBpmThreshold) / (float)ArenaBattle.GodBpmThreshold;
                 Fill(14, y + 91, 109, 3, Panel);
                 Fill(14, y + 91, 109 * progress, 3, Gold);
             }
             Fill(123, y + 10, 1, 38, Panel);
-            bool empty = battle.Ammo == 0;
+            bool empty = !boosted && battle.Ammo == 0;
             Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : "ПУЛЕМЁТ", 12, empty || boosted ? Gold : Muted);
-            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  ·  {battle.Ammo}" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
+            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
                 empty ? 15 : 21, boosted || battle.Ammo <= 10 ? Gold : White);
 
             float right = width - 179;
@@ -134,7 +136,7 @@ namespace BeatBrain
                 }
             }
 
-            if (empty)
+            if (battle.Ammo == 0)
             {
                 Vector2 pos = ScreenPoint(view, battle.PickupPosition, scale);
                 float x = Mathf.Clamp(pos.x - 70, 8, width - 148);

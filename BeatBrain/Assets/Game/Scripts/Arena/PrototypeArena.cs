@@ -185,13 +185,13 @@ namespace BeatBrain
         }
 
         internal void Fire(int damage, Color color, bool perfect = false,
-            WeaponKind weapon = WeaponKind.MachineGun, int combo = 0)
+            WeaponKind weapon = WeaponKind.MachineGun, bool freeShot = false)
         {
             Vector2 origin = player.transform.position;
             Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
             Vector2 dir = (point - origin).normalized;
             if (dir == Vector2.zero) dir = aim.right;
-            if (Battle.Active)
+            if (Battle.Active && !freeShot)
             {
                 if (Battle.Ammo == 0)
                 {
@@ -203,7 +203,7 @@ namespace BeatBrain
                     Battle.Hit(origin, dir, 1.05f, damage);
                     return;
                 }
-                Battle.SpendRound(origin, combo);
+                Battle.SpendRound(origin);
                 if (Battle.Ammo == 0) aim.gameObject.SetActive(false);
             }
             ref Shot shot = ref shots[cursor];

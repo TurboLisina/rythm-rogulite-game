@@ -20,6 +20,8 @@ namespace BeatBrain
         Vector2 aimPoint;
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
+        double boostUntil = double.NegativeInfinity;
+        int boostSlot, boostEndSlot;
         int lastDash, lastShot;
         AudioSource dryFire;
         PrototypeArena arena;
@@ -211,6 +213,7 @@ namespace BeatBrain
 
         internal void StopRun()
         {
+            boostUntil = double.NegativeInfinity;
             playing = listening = calibrating = false;
             battleResult = null;
             if (arena.Battle.Active) arena.ResetCombat();
@@ -336,10 +339,14 @@ namespace BeatBrain
                 return;
             }
             if (track && (pressed - delay >= endTime + Window || pressed - delay < SlotTime(firstSlot) - Window)) return;
-            // Even a second click on a consumed note should give empty-chamber feedback.
+            if (pressed - delay < boostUntil)
+            {
+                if (dash) BoostDash(pressed - delay);
+                return;
+            }
             bool empty = !dash && arena.Battle.Active && arena.Battle.Ammo == 0;
-            if (empty) dryFire.Play();
             ShowTiming(pressed - delay, dash, empty);
+            if (empty && pressed - delay >= boostUntil) dryFire.Play();
         }
 
         void Notify(string message)
@@ -456,6 +463,7 @@ namespace BeatBrain
                     arena.ResetCombat(enable);
                     hud.Reset();
                     combo = 0;
+                    boostUntil = double.NegativeInfinity;
                     timing = null;
                     battleStart = Math.Max(firstSlot / BeatMap.Slots,
                         1 + (int)Math.Floor((SongTime - delay - GridOffset) / Period));
@@ -499,6 +507,14 @@ namespace BeatBrain
                     return;
                 }
             }
+            if (arena.Battle.Active && now - delay < endTime && boostUntil > double.NegativeInfinity)
+            {
+                double position = now - delay;
+                // Include a final subdivision falling between the last frame and expiry.
+                if (position < boostUntil + Period / BeatMap.Slots && lastShot < boostEndSlot)
+                    UpdateBoost(Math.Min(position, boostUntil - 1e-6));
+                if (position >= boostUntil) boostUntil = double.NegativeInfinity;
+            }
             // Skip overdue ticks after a frame hitch instead of playing a burst.
             while (next < endSlot && SlotTime(next) <= now + TickAhead)
             {
@@ -525,6 +541,32 @@ namespace BeatBrain
         }
 
         internal bool Played(int slot) => slot < nextNote;
+
+        void BoostDash(double now)
+        {
+            int beat = (int)Math.Round((now - GridOffset) / Period);
+            int slot = beat * BeatMap.Slots;
+            if (slot <= lastDash || !Note(slot, out double time) || Math.Abs(time - now) > Window) return;
+            if (!arena.Battle.TryDash(beat - battleStart)) return;
+            lastDash = slot;
+            arena.Dash();
+        }
+
+        void UpdateBoost(double now)
+        {
+            // Use the calibrated music grid even in rests. Never bank released shots.
+            int slot = SlotAt(now + 1e-9);
+            if (slot < boostSlot || slot >= boostEndSlot) return;
+            boostSlot = slot + 1;
+            if (slot <= lastShot) return;
+            var mouse = Mouse.current;
+            if (!Application.isFocused || mouse == null ||
+                (!mouse.leftButton.isPressed && !mouse.rightButton.isPressed)) return;
+
+            lastShot = Math.Max(lastShot, slot);
+            nextNote = Math.Max(nextNote, slot + 1);
+            arena.Fire(15, Color.cyan, true, freeShot: true);
+        }
 
         void ShowTiming(double now, bool dash, bool empty)
         {
@@ -572,9 +614,23 @@ namespace BeatBrain
             else
                 (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
 
-            // The threshold shot is free. A Miss spends ammo immediately.
             if (!paired) combo = inWindow ? combo + 1 : 0;
-            if (!dash) arena.Fire(damage, color, perfect, combo: combo);
+            bool activate = arena.Battle.Active && !paired && combo > 0 &&
+                combo % ArenaBattle.GodBpmThreshold == 0;
+            if (activate)
+            {
+                boostUntil = now + ArenaBattle.GodBpmDuration;
+                // Snap the opening shot to the nearest subdivision, even on a late Great.
+                double step = Period / BeatMap.Slots;
+                int first = SlotAt(now + step * .5);
+                boostSlot = dash ? first : first + 1;
+                boostEndSlot = first + (int)Math.Ceiling(ArenaBattle.GodBpmDuration / step - 1e-9);
+            }
+            if (!dash)
+            {
+                if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
+                else arena.Fire(damage, color, perfect);
+            }
             if (paired) return;
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
@@ -623,7 +679,8 @@ namespace BeatBrain
                     cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }
-            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo);
+            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo,
+                Math.Min(ArenaBattle.GodBpmDuration, Math.Max(0, boostUntil - now)));
             else if (playing && !listening) hud.DrawCombo(debug ? 180 : 46, combo);
             if (playing && !track && !arena.Battle.Active)
             {

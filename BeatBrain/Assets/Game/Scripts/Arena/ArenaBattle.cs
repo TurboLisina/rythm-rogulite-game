@@ -26,7 +26,7 @@ namespace BeatBrain
         int boltIndex, beat, cycle;
         public const int Magazine = 64;
         public const int GodBpmThreshold = 16;
-        public static bool GodBpm(int combo) => combo >= GodBpmThreshold;
+        public const double GodBpmDuration = 3.0;
         public const int MaxDashes = 2;
         const int RecoveryBeats = 4;
         readonly Transform pickup;
@@ -115,9 +115,9 @@ namespace BeatBrain
             foreach (var bolt in bolts) bolt.body.gameObject.SetActive(false);
         }
 
-        public void SpendRound(Vector2 hero, int combo)
+        public void SpendRound(Vector2 hero)
         {
-            if (Ammo <= 0 || GodBpm(combo)) return;
+            if (Ammo <= 0) return;
             Ammo--;
             if (Ammo > 0) return;
             Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
