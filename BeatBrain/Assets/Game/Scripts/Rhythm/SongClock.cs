@@ -131,6 +131,32 @@ namespace BeatBrain
         bool playing, track, overlay;
         readonly BattleHud hud = new BattleHud();
         bool? battleResult;
+        int finalDamage;
+        Action launchArena;
+        string nextTrack;
+        internal double BoostDuration => arena.Battle.GodBpmDuration;
+        bool Continuing => battleResult == true && arena.Battle.Build.CanContinue;
+
+        void Offer(BeatMap chart, int first, int end, double position, bool useCmh)
+        {
+            bool keep = Continuing;
+            StopRun();
+            arena.ResetCombat();
+            arena.FreezeAfterBattle();
+            arena.Battle.Build.Deal(keep);
+            nextTrack = useCmh ? "CMH   /   128 BPM" : "80.mp3";
+            launchArena = () => Begin(chart, first, end, false, position, useCmh);
+        }
+
+        void Choose(int index)
+        {
+            if (launchArena == null) return;
+            var build = arena.Battle.Build;
+            build.Owned.Add(build.Choices[index]);
+            var launch = launchArena;
+            launchArena = null;
+            launch();
+        }
         int finalKills, finalHealth;
         double runPosition;
         int battleStart;
@@ -257,15 +283,17 @@ namespace BeatBrain
             // One note per quarter. The decoded file has a short tail beyond beat 240.
             var test = new BeatMap { beats = new int[240] };
             Array.Fill(test.beats, 1);
-            Begin(test, full ? 0 : 32 * 4, 240 * 4, false, full ? 0 : 14.0625, true);
+            Offer(test, full ? 0 : 32 * 4, 240 * 4, full ? 0 : 14.0625, true);
         }
 
-        void Restart(bool useTrack)
+        void Restart(bool useTrack, bool retune = false)
         {
             if (useTrack && !original) return;
             try
             {
-                Begin(useTrack ? BeatMap.Load(original.length) : null, 0, int.MaxValue, false, 0);
+                var chart = useTrack ? BeatMap.Load(original.length) : null;
+                if (useTrack && !retune) Offer(chart, 0, int.MaxValue, 0, false);
+                else Begin(chart, 0, int.MaxValue, false, 0);
             }
             catch (Exception ex)
             {
@@ -280,6 +308,7 @@ namespace BeatBrain
             boostUntil = double.NegativeInfinity;
             playing = listening = calibrating = false;
             battleResult = null;
+            launchArena = null;
             if (arena.Battle.Active) arena.ResetCombat();
             song.Stop();
             dryFire.Stop();
@@ -312,7 +341,9 @@ namespace BeatBrain
             combo = 0;
             lastDash = lastShot = -1;
             battleStart = first / BeatMap.Slots;
+            if (!track || preview) arena.Battle.Build.Owned.Clear();
             arena.ResetCombat(track && !preview);
+            if (track && !preview) arena.CenterPlayer();
             double launch = AudioSettings.dspTime + (listen ? .10 : Lead);
             start = launch - position;
             ResetInputPlan();
@@ -510,6 +541,15 @@ namespace BeatBrain
         void Update()
         {
             var k = Keyboard.current;
+            if (launchArena != null)
+            {
+                if (k == null) return;
+                if (k.escapeKey.wasPressedThisFrame) Restart(false);
+                else if (k.digit1Key.wasPressedThisFrame) Choose(0);
+                else if (k.digit2Key.wasPressedThisFrame) Choose(1);
+                else if (k.digit3Key.wasPressedThisFrame) Choose(2);
+                return;
+            }
             if (k != null && !listening && k.f4Key.wasPressedThisFrame)
             {
                 HandleCalibration(TapCalibration.Action.Retry);
@@ -533,8 +573,12 @@ namespace BeatBrain
             {
                 if (battleResult.HasValue && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame))
                 {
-                    Begin(map, firstSlot, endSlot, false, runPosition, cmh);
-                    if (!track) arena.ResetCombat(true);
+                    if (track) Offer(map, firstSlot, endSlot, runPosition, cmh);
+                    else
+                    {
+                        Begin(map, firstSlot, endSlot, false, runPosition);
+                        arena.ResetCombat(true);
+                    }
                     return;
                 }
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
@@ -555,8 +599,8 @@ namespace BeatBrain
                     PlayerPrefs.Save();
                 }
                 if (k.f1Key.wasPressedThisFrame) Restart(false);
-                if (k.f2Key.wasPressedThisFrame) Restart(true);
-                if (k.f9Key.wasPressedThisFrame) StartCmh(k.leftShiftKey.isPressed || k.rightShiftKey.isPressed);
+                if (k.f2Key.wasPressedThisFrame) { Restart(true); return; }
+                if (k.f9Key.wasPressedThisFrame) { StartCmh(k.leftShiftKey.isPressed || k.rightShiftKey.isPressed); return; }
                 if (playing && k.f10Key.wasPressedThisFrame)
                 {
                     bool enable = !arena.Battle.Active;
@@ -587,7 +631,7 @@ namespace BeatBrain
                     if (!cmh && change != 0)
                     {
                         trackBpm = Math.Clamp(Math.Round(trackBpm + change * .01, 3), 60, 160);
-                        Restart(true);
+                        Restart(true, retune: true);
                     }
                 }
             }
@@ -656,6 +700,7 @@ namespace BeatBrain
         {
             finalKills = arena.Battle.Kills;
             finalHealth = arena.Battle.Health;
+            finalDamage = arena.Battle.DamageTaken;
             StopRun();
             arena.FreezeAfterBattle();
             battleResult = won;
@@ -789,11 +834,11 @@ namespace BeatBrain
                 combo % ArenaBattle.GodBpmThreshold == 0;
             if (activate)
             {
-                boostUntil = now + ArenaBattle.GodBpmDuration;
+                boostUntil = now + BoostDuration;
                 // Anchor the half-beat cadence to the triggering note, including offbeats.
                 double step = Period * BoostStride / BeatMap.Slots;
                 boostSlot = dash ? chosen : chosen + BoostStride;
-                boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(ArenaBattle.GodBpmDuration / step - 1e-9);
+                boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(BoostDuration / step - 1e-9);
             }
             bool holdHead = !dash && !manual && !empty && !releasing && !activate &&
                 arena.Battle.Ammo > 0 && IsHold(chosen);
@@ -849,6 +894,12 @@ namespace BeatBrain
 
         void OnGUI()
         {
+            if (launchArena != null)
+            {
+                int picked = hud.Cards(arena.Battle.Build, nextTrack);
+                if (picked >= 0) Choose(picked);
+                return;
+            }
             if (calibrating)
             {
                 HandleCalibration(calibration.Draw());
@@ -858,13 +909,19 @@ namespace BeatBrain
             double now = SongTime - delay;
             if (battleResult.HasValue)
             {
-                hud.Results(battleResult.Value, finalHealth, finalKills,
+                hud.Results(battleResult.Value, finalHealth, finalKills, finalDamage, arena.Battle.Build,
                     cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }
             double boostLeft = arena.Battle.Active
-                ? Math.Clamp(boostUntil - now, 0, ArenaBattle.GodBpmDuration) : 0;
-            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo, boostLeft);
+                ? Math.Clamp(boostUntil - now, 0, BoostDuration) : 0;
+            if (arena.Battle.Active)
+            {
+                hud.Draw(arena, view, player, endTime - now, debug, combo, boostLeft);
+                double lead = runPosition - SongTime;
+                if (track && lead > .36 && arena.Battle.Build.Owned.Count > 0)
+                    hud.Ready(arena.Battle.Build.Owned.Count, lead);
+            }
             else if (playing && !listening) hud.DrawCombo(debug ? 180 : 46, combo);
             if (playing && !track && !arena.Battle.Active)
             {

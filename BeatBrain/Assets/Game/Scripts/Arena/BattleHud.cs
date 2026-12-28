@@ -99,7 +99,7 @@ namespace BeatBrain
             if (combo > 0)
             {
                 float progress = boosted
-                    ? Mathf.Clamp01((float)(boostLeft / ArenaBattle.GodBpmDuration))
+                    ? Mathf.Clamp01((float)(boostLeft / battle.GodBpmDuration))
                     : (combo % ArenaBattle.GodBpmThreshold) / (float)ArenaBattle.GodBpmThreshold;
                 Fill(14, y + 91, 109, 3, Panel);
                 Fill(14, y + 91, 109 * progress, 3, boosted ? RhythmLane.BoostBlue : Gold);
@@ -143,9 +143,9 @@ namespace BeatBrain
             // Two small chevrons under the player, independent of the aim reticle.
             Vector2 hero = ScreenPoint(view, player.position, scale);
             float py = Mathf.Min(height - 14, hero.y + Screen.height / scale * .054f);
-            for (int i = 0; i < ArenaBattle.MaxDashes; i++)
+            for (int i = 0; i < battle.MaxDashes; i++)
             {
-                float px = hero.x - 12 + i * 14;
+                float px = hero.x - 5 - (battle.MaxDashes - 1) * 7 + i * 14;
                 Color tint = i < battle.Charges ? Mint : new Color32(85, 88, 121, 255);
                 for (int k = 0; k < 5; k++)
                 {
@@ -188,7 +188,80 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        public void Results(bool won, int hp, int kills, string track)
+        static (string title, string line1, string line2) Card(Upgrade id) => id switch
+        {
+            Upgrade.Pierce => ("Сквозной бит", "Пули на Perfect проходят", "сквозь всех врагов."),
+            Upgrade.Echo => ("Эхо", "Каждый пятый Perfect", "повторяет залп бесплатно."),
+            Upgrade.Leech => ("Вампиризм", "Каждый десятый Perfect", "восстанавливает 1 HP."),
+            Upgrade.Overdrive => ("Перегрузка", "«Бог BPM» длится", "4 секунды вместо 3."),
+            Upgrade.Bounce => ("Рикошет", "Пули один раз отскакивают", "от стены арены."),
+            Upgrade.Heavy => ("Тяжёлый металл", "Бросок оружия наносит", "вдвое больше урона."),
+            Upgrade.Dash => ("Второе дыхание", "Три заряда рывка", "вместо двух."),
+            _ => ("Экономия", "Шанс сохранить патрон", "при Perfect — 25%.")
+        };
+
+        public void Ready(int number, double lead)
+        {
+            Color previous = GUI.color;
+            float x = Screen.width * .5f - 115;
+            float y = Screen.height * .28f;
+            Fill(x, y, 230, 44, Ink);
+            int count = Mathf.Clamp(Mathf.CeilToInt((float)(lead - .36) / .42f), 1, 3);
+            Label(x, y, 230, 44, $"АРЕНА {number}     /     {count}", 21, Mint, TextAnchor.MiddleCenter);
+            GUI.color = previous;
+        }
+
+        public int Cards(RunBuild build, string track)
+        {
+            var saved = GUI.matrix;
+            Color previous = GUI.color;
+            float scale = Mathf.Min(Screen.width / 960f, Screen.height / 500f, 1.65f);
+            GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width / 2f - 450 * scale,
+                Screen.height / 2f - 222 * scale, 0), Quaternion.identity, new Vector3(scale, scale, 1));
+            bool paint = Event.current.type == EventType.Repaint;
+            int picked = -1;
+            if (paint)
+            {
+                Fill(-Screen.width / scale, -Screen.height / scale, 2 * Screen.width / scale,
+                    2 * Screen.height / scale, new Color(.015f, .018f, .055f, .93f));
+                Label(0, 0, 900, 28, $"BEAT//BRAIN      /      АРЕНА  {build.Owned.Count + 1} ИЗ {RunBuild.Length}      /      {track}", 15, Mint);
+                Label(0, 32, 900, 50, "Выбери улучшение", 35, White);
+                Label(0, 85, 900, 26, "Карта действует до конца забега. После выбора начнётся отсчёт.", 16, Muted);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                int x = i * 306;
+                var area = new Rect(x, 135, 288, 185);
+                bool hover = area.Contains(Event.current.mousePosition);
+                if (paint)
+                {
+                    var card = Card(build.Choices[i]);
+                    Color accent = i == 0 ? Mint : i == 1 ? Gold : Pink;
+                    Fill(x, 135, 288, 185, hover ? accent : Panel);
+                    Fill(x + 2, 140, 284, 178, hover ? Panel : Ink);
+                    Label(x + 19, 151, 244, 30, $"[ {i + 1} ]", 16, accent);
+                    Label(x + 19, 187, 252, 37, card.title, 24, White);
+                    Label(x + 19, 237, 252, 26, card.line1, 16, Muted);
+                    Label(x + 19, 263, 252, 26, card.line2, 16, Muted);
+                }
+                if (GUI.Button(area, GUIContent.none, GUIStyle.none)) picked = i;
+            }
+            if (paint)
+            {
+                if (build.Owned.Count > 0)
+                {
+                    Label(0, 344, 900, 25, "В БИЛДЕ", 13, Mint);
+                    for (int i = 0; i < build.Owned.Count; i++)
+                        Label(i * 180, 369, 180, 26, Card(build.Owned[i]).title, 16, White);
+                }
+                Label(0, 414, 900, 28, "ЛКМ или 1 / 2 / 3    Выбрать                  ESC    Выйти в тренировку", 15, Muted);
+            }
+            GUI.matrix = saved;
+            GUI.color = previous;
+            return picked;
+        }
+
+        public void Results(bool won, int hp, int kills, int damage, RunBuild build, string track)
         {
             var saved = GUI.matrix;
             Color previous = GUI.color;
@@ -196,11 +269,13 @@ namespace BeatBrain
             float scale = Mathf.Min(Screen.width / 580f, Screen.height / 425f, 1.55f);
             GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width * .5f - 266 * scale,
                 Screen.height * .5f - 193 * scale, 0), Quaternion.identity, new Vector3(scale, scale, 1));
+            bool next = won && build.CanContinue;
+            bool cleared = won && build.Owned.Count == RunBuild.Length;
             Color accent = won ? Mint : Pink;
             Fill(0, 0, 532, 386, Ink);
             Fill(0, 0, 532, 4, accent);
-            Label(28, 20, 480, 20, "BEAT//BRAIN     /     " + track, 13, Muted);
-            Label(28, 43, 480, 48, won ? "Арена пройдена" : "Поражение", 33, accent);
+            Label(28, 20, 480, 20, "BEAT//BRAIN     /     " + track + (build.Owned.Count > 0 ? $"     /     {build.Owned.Count} ИЗ {RunBuild.Length}" : ""), 13, Muted);
+            Label(28, 43, 480, 48, cleared ? "Забег пройден" : won ? "Арена пройдена" : "Поражение", 33, accent);
             void Stat(int column, string name, string value)
             {
                 int x = 28 + column * 162;
@@ -224,11 +299,11 @@ namespace BeatBrain
             Label(279, 196, 223, 29, "В ритм", 15, Muted);
             Label(412, 196, 90, 29, accuracy, 17, White, TextAnchor.MiddleRight);
             Row(279, 228, "Всего оценок", total, Muted);
-            Row(279, 260, "Получено урона", 100 - hp, Muted);
+            Row(279, 260, "Получено урона", damage, Muted);
             Row(28, 286, "Бог BPM", activations, Gold);
             Fill(28, 316, 476, 1, Panel);
-            Label(0, 317, 532, 28, "ENTER    Повторить", 17, accent, TextAnchor.MiddleCenter);
-            Label(0, 348, 532, 24, "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
+            Label(0, 317, 532, 28, next ? "ENTER    Выбрать улучшение" : "ENTER    Новый забег", 17, accent, TextAnchor.MiddleCenter);
+            Label(0, 348, 532, 24, next ? "Следующая арена      ENTER   тот же трек      F2   80 BPM      F9   CMH" : "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
             GUI.matrix = saved;
             GUI.color = previous;
         }

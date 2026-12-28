@@ -4,6 +4,33 @@ using WeaponKind = BeatBrain.PrototypeArena.WeaponKind;
 
 namespace BeatBrain
 {
+    internal enum Upgrade { Pierce, Echo, Leech, Overdrive, Bounce, Heavy, Dash, Economy }
+
+    internal sealed class RunBuild
+    {
+        public const int Length = 4;
+        public readonly Upgrade[] Choices = new Upgrade[3];
+        public readonly List<Upgrade> Owned = new List<Upgrade>();
+        readonly System.Random random = new System.Random();
+        public bool Has(Upgrade effect) => Owned.Contains(effect);
+        public bool CanContinue => Owned.Count > 0 && Owned.Count < Length;
+
+        public void Deal(bool continuing)
+        {
+            if (!continuing) Owned.Clear();
+            var pool = new List<Upgrade>((Upgrade[])System.Enum.GetValues(typeof(Upgrade)));
+            pool.RemoveAll(Has);
+            for (int i = 0; i < Choices.Length; i++)
+            {
+                int index = random.Next(pool.Count);
+                Choices[i] = pool[index];
+                pool.RemoveAt(index);
+            }
+        }
+
+        public bool SaveRound() => Has(Upgrade.Economy) && random.Next(4) == 0;
+    }
+
     internal enum ThrowGrade { Miss, Great, Perfect }
 
     internal sealed class ArenaBattle
@@ -80,8 +107,19 @@ namespace BeatBrain
         int boltIndex, beat, cycle, nextSpawnId;
         public const int Magazine = 64;
         public const int GodBpmThreshold = 16;
-        public const double GodBpmDuration = 3.0;
-        public const int MaxDashes = 2;
+        public readonly RunBuild Build = new RunBuild();
+        public double GodBpmDuration => Build.Has(Upgrade.Overdrive) ? 4.0 : 3.0;
+        int perfectShots;
+        public int DamageTaken { get; private set; }
+
+        public bool RegisterPerfectShot()
+        {
+            perfectShots++;
+            if (Build.Has(Upgrade.Leech) && perfectShots % 10 == 0 && Health > 0)
+                Health = Mathf.Min(100, Health + 1);
+            return Build.Has(Upgrade.Echo) && perfectShots % 5 == 0;
+        }
+        public int MaxDashes => Build.Has(Upgrade.Dash) ? 3 : 2;
         const int RecoveryBeats = 4;
         internal sealed class WeaponPickup
         {
@@ -372,6 +410,7 @@ namespace BeatBrain
             foreach (var item in pickups) item.body.gameObject.SetActive(false);
             if (!enabled) return;
             Health = 100;
+            DamageTaken = perfectShots = 0;
             Charges = MaxDashes;
             rechargeAt = 0;
             Kills = boltIndex = cycle = 0;
@@ -497,6 +536,7 @@ namespace BeatBrain
                 ThrowGrade.Great => (20, Color.green, .145f, .135f),
                 _ => (0, new Color(1f, .32f, .42f), .095f, .09f)
             };
+            if (Build.Has(Upgrade.Heavy)) gun.damage *= 2;
             gun.body.gameObject.SetActive(true);
             if (Shotgun) hasShotgun = false;
             else hasGun = false;
@@ -842,6 +882,7 @@ namespace BeatBrain
         void Hurt(int damage, bool immune)
         {
             if (immune || Time.time < hurtUntil) return;
+            DamageTaken += Mathf.Min(Health, damage);
             Health = Mathf.Max(0, Health - damage);
             hurtUntil = Time.time + .6f;
         }

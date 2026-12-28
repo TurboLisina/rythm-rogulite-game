@@ -92,7 +92,7 @@ namespace BeatBrain
             }
             if (boosted)
             {
-                DrawCountdown(center, compact, overhead, boostLeft);
+                DrawCountdown(center, compact, overhead, boostLeft, clock.BoostDuration);
                 GUI.color = previous;
                 return;
             }
@@ -171,16 +171,16 @@ namespace BeatBrain
             }
         }
 
-        static void DrawCountdown(Vector2 center, bool compact, bool overhead, double left)
+        static void DrawCountdown(Vector2 center, bool compact, bool overhead, double left, double duration)
         {
             float scale = Scale;
             float gap = overhead ? 2 * scale : 17 * scale;
             float segment = (compact ? 12 : 17) * scale;
             float height = 5 * scale;
-            // Each side shows the same three seconds, including at the screen edges.
+            // Each side shows the same remaining duration, including at the screen edges.
             Color fill = Color.Lerp(BoostBlue, new Color32(140, 221, 255, 255),
                 Mathf.Clamp01(1f - (float)left));
-            float remaining = 3f * (float)(left / ArenaBattle.GodBpmDuration);
+            float remaining = 3f * (float)(left / duration);
             for (int i = 0; i < 3; i++)
             {
                 float offset = gap + i * (segment + 3 * scale);
