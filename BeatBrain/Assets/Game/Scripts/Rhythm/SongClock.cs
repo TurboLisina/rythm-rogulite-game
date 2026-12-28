@@ -272,6 +272,7 @@ namespace BeatBrain
                 taps.AddBinding("<Mouse>/leftButton");
                 taps.AddBinding("<Mouse>/rightButton");
                 taps.AddBinding("<Keyboard>/space");
+                taps.AddBinding("<Keyboard>/f");
                 taps.performed += OnTap;
             }
             taps.Enable();
@@ -323,8 +324,10 @@ namespace BeatBrain
         void OnTap(InputAction.CallbackContext context)
         {
             if (!playing || listening || !context.ReadValueAsButton()) return;
-            bool dash = context.control.device is Keyboard;
-            if (dash && calibrating) return;
+            bool manual = context.control.device is Keyboard keys && context.control == keys.fKey;
+            bool dash = !manual && context.control.device is Keyboard;
+            if ((manual || dash) && calibrating) return;
+            if (manual && (!arena.Battle.Active || arena.Battle.Unarmed || Mouse.current == null)) return;
             // Convert the input event timestamp to the scheduled song timeline.
             double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
             double pressed = SongTime - age;
@@ -343,10 +346,19 @@ namespace BeatBrain
             if (pressed - delay < boostUntil)
             {
                 if (dash) BoostDash(pressed - delay);
+                if (manual)
+                {
+                    // Replace one automatic attack instead of stacking extra damage.
+                    int slot = SlotAt(pressed - delay);
+                    while (boostSlot + BoostStride <= slot) boostSlot += BoostStride;
+                    bool available = boostSlot < boostEndSlot;
+                    arena.ThrowWeapon(available ? 30 : 0);
+                    if (available) boostSlot += BoostStride;
+                }
                 return;
             }
             bool empty = !dash && arena.Battle.Active && !arena.Battle.Unarmed && arena.Battle.Ammo == 0;
-            ShowTiming(pressed - delay, dash, empty);
+            ShowTiming(pressed - delay, dash, empty, manual);
         }
 
         void Notify(string message)
@@ -573,7 +585,7 @@ namespace BeatBrain
             arena.Fire(15, Color.cyan, true, freeShot: true);
         }
 
-        void ShowTiming(double now, bool dash, bool empty)
+        void ShowTiming(double now, bool dash, bool empty, bool manual)
         {
             int center = Math.Max(0, SlotAt(now));
             double nearest = double.PositiveInfinity;
@@ -586,10 +598,14 @@ namespace BeatBrain
                 chosen = slot;
             }
             // No free shots in rests or before the metronome starts.
-            if (chosen < 0 || Math.Abs(now - nearest) > Period * .5 + 1e-9) return;
+            if (chosen < 0 || Math.Abs(now - nearest) > Period * .5 + 1e-9)
+            {
+                if (manual) arena.ThrowWeapon(0);
+                return;
+            }
             if (dash && chosen % BeatMap.Slots != 0) return;
             double ms = (now - nearest) * 1000;
-            if (!dash && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
+            if (!dash && !manual && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
             double error = Math.Round(Math.Abs(ms), 6);
             bool inWindow = error <= Window * 1000;
             bool paired = Played(chosen);
@@ -603,7 +619,11 @@ namespace BeatBrain
             else
             {
                 // Both mouse buttons share one attempt per note, including a Miss.
-                if (chosen <= lastShot || (paired && (!inWindow || chosen != lastDash))) return;
+                if (chosen <= lastShot || (paired && (!inWindow || chosen != lastDash)))
+                {
+                    if (manual) arena.ThrowWeapon(0);
+                    return;
+                }
                 lastShot = chosen;
             }
             if (!paired) nextNote = chosen + 1;
@@ -632,8 +652,9 @@ namespace BeatBrain
             }
             if (!dash)
             {
-                if (empty) dryFire.Play();
-                if (activate && !empty) arena.Fire(15, Color.cyan, true, freeShot: true);
+                if (empty && !manual) dryFire.Play();
+                if (manual || empty) arena.ThrowWeapon(perfect ? 30 : inWindow ? 20 : 0);
+                else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect);
             }
             if (paired) return;

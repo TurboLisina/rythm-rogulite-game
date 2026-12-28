@@ -22,11 +22,22 @@ namespace BeatBrain
         sealed class ThrownGun
         {
             public Transform body;
-            public Vector2 direction;
+            public Transform trail;
+            public Transform[] sparks = new Transform[6];
+            public Vector2 direction, origin;
             public int damage;
+            public float age, impact;
+            public bool shotgun;
+            public void Hide()
+            {
+                body.gameObject.SetActive(false);
+                trail.gameObject.SetActive(false);
+                foreach (var spark in sparks) spark.gameObject.SetActive(false);
+            }
         }
 
-        readonly ThrownGun[] thrown = new ThrownGun[2];
+        readonly System.Collections.Generic.List<ThrownGun> thrown = new System.Collections.Generic.List<ThrownGun>();
+        readonly PrototypeArena world;
         bool hasGun = true, hasShotgun = true;
         public bool Unarmed => !hasGun && !hasShotgun;
         public bool CanSwitch => hasGun && hasShotgun;
@@ -48,7 +59,7 @@ namespace BeatBrain
         public bool Shotgun { get; private set; }
         public int Capacity => Shotgun ? Shells : Magazine;
         public int Ammo => Shotgun ? shells : rounds;
-        public bool HasPickup => rounds == 0 || shells == 0;
+        public bool HasPickup => !CanSwitch || rounds == 0 || shells == 0;
         public void SwitchWeapon()
         {
             if (CanSwitch) Shotgun = !Shotgun;
@@ -62,6 +73,7 @@ namespace BeatBrain
 
         public ArenaBattle(PrototypeArena arena, Vector2 walls)
         {
+            world = arena;
             limits = walls - Vector2.one * .65f;
             pickup = new GameObject("Ammo case").transform;
             pickup.SetParent(root, false);
@@ -110,20 +122,28 @@ namespace BeatBrain
                 arena.Box(bolt, "Core", 0, 0, .17f, .17f, 0xFFF5CE, 9);
                 bolts[i].body = bolt;
             }
-            for (int i = 0; i < thrown.Length; i++)
-            {
-                var body = new GameObject("Thrown weapon").transform;
-                body.SetParent(root, false);
-                int tint = i == 0 ? 0x32F9EB : 0xFF9235;
-                arena.Box(body, "Grip", -.18f, -.18f, .15f, .31f, 0x161129, 8);
-                arena.Box(body, "Grip inset", -.18f, -.2f, .08f, .2f, tint, 9);
-                arena.Box(body, "Receiver", -.13f, 0, .56f, .24f, tint, 9);
-                arena.Box(body, "Barrel", .26f, 0, .42f, i == 0 ? .12f : .2f, 0xD4FFFD, 8);
-                arena.Box(body, "Muzzle", .47f, 0, .1f, .22f, tint, 9);
-                body.gameObject.SetActive(false);
-                thrown[i] = new ThrownGun { body = body };
-            }
             root.gameObject.SetActive(false);
+        }
+
+        ThrownGun AcquireGun(bool shotgun)
+        {
+            foreach (var item in thrown)
+                if (item.shotgun == shotgun && !item.body.gameObject.activeSelf) return item;
+            var body = new GameObject("Thrown weapon").transform;
+            body.SetParent(root, false);
+            int tint = !shotgun ? 0x32F9EB : 0xFF9235;
+            world.Box(body, "Grip", -.18f, -.18f, .15f, .31f, 0x161129, 8);
+            world.Box(body, "Grip inset", -.18f, -.2f, .08f, .2f, tint, 9);
+            world.Box(body, "Receiver", -.13f, 0, .56f, .24f, tint, 9);
+            world.Box(body, "Barrel", .26f, 0, .42f, !shotgun ? .12f : .2f, 0xD4FFFD, 8);
+            world.Box(body, "Muzzle", .47f, 0, .1f, .22f, tint, 9);
+            var gun = new ThrownGun { body = body, shotgun = shotgun };
+            gun.trail = world.Box(root, "Throw trail", 0, 0, 1, .09f, tint, 7);
+            for (int i = 0; i < gun.sparks.Length; i++)
+                gun.sparks[i] = world.Box(root, "Impact", 0, 0, .3f, .06f, i % 2 == 0 ? tint : 0xFFF4BB, 10);
+            gun.Hide();
+            thrown.Add(gun);
+            return gun;
         }
 
         public void Dispose() { if (root) Object.Destroy(root.gameObject); }
@@ -131,7 +151,7 @@ namespace BeatBrain
         public void Reset(bool enabled)
         {
             root.gameObject.SetActive(enabled);
-            foreach (var gun in thrown) gun.body.gameObject.SetActive(false);
+            foreach (var gun in thrown) gun.Hide();
             hasGun = hasShotgun = true;
             Shotgun = false;
             rounds = Magazine;
@@ -159,6 +179,12 @@ namespace BeatBrain
             if (Shotgun) shells--;
             else rounds--;
             if (Ammo > 0) return;
+            DropCase(hero);
+        }
+
+        void DropCase(Vector2 hero)
+        {
+            if (pickup.gameObject.activeSelf) return;
             Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
             pickup.position = hero + inward * 2.6f;
             pickup.gameObject.SetActive(true);
@@ -176,10 +202,14 @@ namespace BeatBrain
             pickup.gameObject.SetActive(false);
         }
 
-        public void ThrowEmpty(Vector2 origin, Vector2 direction, int damage)
+        public void ThrowWeapon(Vector2 origin, Vector2 direction, int damage)
         {
-            if (!Active || Unarmed || Ammo != 0) return;
-            var gun = thrown[Shotgun ? 1 : 0];
+            if (!Active || Unarmed) return;
+            DropCase(origin);
+            var gun = AcquireGun(Shotgun);
+            gun.age = gun.impact = 0;
+            gun.origin = origin;
+            gun.body.localScale = Vector3.one * 1.45f;
             gun.body.position = origin;
             gun.body.right = direction;
             gun.direction = direction;
@@ -195,17 +225,57 @@ namespace BeatBrain
             foreach (var gun in thrown)
             {
                 if (!gun.body.gameObject.activeSelf) continue;
-                Vector2 from = gun.body.position;
-                float distance = 19f * dt;
-                Vector2 to = from + gun.direction * distance;
-                if (Hit(from, gun.direction, distance, gun.damage, new Vector2(.35f, .28f)) ||
-                    Mathf.Abs(to.x) > limits.x + .65f || Mathf.Abs(to.y) > limits.y + .65f)
+                if (gun.impact > 0)
                 {
-                    gun.body.gameObject.SetActive(false);
+                    gun.impact += dt;
+                    float t = Mathf.Clamp01(gun.impact / .18f);
+                    if (t >= 1) { gun.Hide(); continue; }
+                    gun.body.localScale = Vector3.one * (1.45f * (1 - t));
+                    gun.body.Rotate(0, 0, 420f * dt);
+                    for (int i = 0; i < gun.sparks.Length; i++)
+                    {
+                        Transform spark = gun.sparks[i];
+                        spark.gameObject.SetActive(true);
+                        spark.rotation = Quaternion.Euler(0, 0, 60 * i + 17);
+                        spark.position = gun.body.position + spark.right * (.22f + .72f * t);
+                        spark.localScale = new Vector3(.38f, .08f, 1) * (1 - t);
+                    }
                     continue;
                 }
+
+                const float windup = .09f;
+                gun.age += dt;
+                if (gun.age < windup)
+                {
+                    float t = gun.age / windup;
+                    Vector2 side = new Vector2(-gun.direction.y, gun.direction.x);
+                    float pull = Mathf.Sin(t * Mathf.PI);
+                    gun.body.position = gun.origin + gun.direction * (.55f * (1 - t) - .8f * pull) + side * (.78f * pull);
+                    gun.body.right = gun.direction;
+                    gun.body.Rotate(0, 0, 115f * pull);
+                    continue;
+                }
+
+                float flight = gun.age - windup;
+                if (flight <= dt) gun.body.right = gun.direction;
+                float step = Mathf.Min(dt, flight);
+                Vector2 from = gun.origin + gun.direction * (15f * (flight - step));
+                float distance = 15f * step;
+                Vector2 to = from + gun.direction * distance;
                 gun.body.position = to;
-                gun.body.Rotate(0, 0, -900f * dt);
+                gun.body.Rotate(0, 0, -780f * step);
+                if (Hit(from, gun.direction, distance, gun.damage, new Vector2(.42f, .32f)) ||
+                    Mathf.Abs(to.x) > limits.x + .65f || Mathf.Abs(to.y) > limits.y + .65f)
+                {
+                    gun.impact = .001f;
+                    gun.trail.gameObject.SetActive(false);
+                    continue;
+                }
+                float length = Mathf.Min(1.55f, flight * 15f);
+                gun.trail.gameObject.SetActive(true);
+                gun.trail.right = gun.direction;
+                gun.trail.position = to - gun.direction * (length * .5f);
+                gun.trail.localScale = new Vector3(length, .095f, 1);
             }
         }
 

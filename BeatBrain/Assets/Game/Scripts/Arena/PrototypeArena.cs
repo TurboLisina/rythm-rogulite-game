@@ -202,12 +202,24 @@ namespace BeatBrain
             fist.enabled = false;
         }
 
+        Vector2 AimDirection(Vector2 origin)
+        {
+            Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
+            Vector2 dir = (point - origin).normalized;
+            return dir == Vector2.zero ? (Vector2)aim.right : dir;
+        }
+
+        internal void ThrowWeapon(int damage)
+        {
+            Vector2 origin = player.transform.position;
+            Battle.ThrowWeapon(origin, AimDirection(origin), damage);
+            RefreshWeapon();
+        }
+
         internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false)
         {
             Vector2 origin = player.transform.position;
-            Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
-            Vector2 dir = (point - origin).normalized;
-            if (dir == Vector2.zero) dir = aim.right;
+            Vector2 dir = AimDirection(origin);
             if (Battle.Active && (!freeShot || Battle.Unarmed))
             {
                 if (Battle.Unarmed)
@@ -220,12 +232,7 @@ namespace BeatBrain
                     Battle.Hit(origin, dir, 1.05f, damage);
                     return;
                 }
-                if (Battle.Ammo == 0)
-                {
-                    Battle.ThrowEmpty(origin, dir, perfect ? 30 : damage >= 10 ? 20 : 0);
-                    RefreshWeapon();
-                    return;
-                }
+                if (Battle.Ammo == 0) return;
                 Battle.SpendRound(origin);
             }
             if (!Battle.Shotgun)

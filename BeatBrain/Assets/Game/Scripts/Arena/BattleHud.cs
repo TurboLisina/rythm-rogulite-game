@@ -117,6 +117,12 @@ namespace BeatBrain
             string swap = battle.Shotgun ? "Q   ПУЛЕМЁТ" : "Q   ДРОБОВИК";
             Label(138, y + 62, 120, 29, battle.CanSwitch ? swap : "E   У КЕЙСА", 12, Muted);
 
+            if (!battle.Unarmed)
+            {
+                Fill(127, y + 93, 134, 22, Ink);
+                Label(138, y + 93, 120, 22, "F   БРОСОК", 12, Muted);
+            }
+
             float right = width - 179;
             Fill(right, 14, 165, 58, Ink);
             Label(right + 12, 19, 71, 18, "УБИТО", 11, Muted);
