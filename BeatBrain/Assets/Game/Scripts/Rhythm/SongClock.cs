@@ -64,7 +64,10 @@ namespace BeatBrain
         internal int Density(int beat) => track ? map.Rate(beat) : 1;
 
         bool playing, track, overlay;
-        string battleResult;
+        readonly BattleHud hud = new BattleHud();
+        bool? battleResult;
+        int finalKills, finalHealth;
+        double runPosition;
         int battleStart;
         double tapUntil;
         const string GlowKey = "BeatBrain.PerfectGlow";
@@ -200,6 +203,8 @@ namespace BeatBrain
         void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false, bool preview = false)
         {
             StopRun();
+            runPosition = position;
+            hud.Reset();
             cmh = useCmh;
             song.clip = cmh ? cmhClip : original;
             ResetTrial();
@@ -389,6 +394,12 @@ namespace BeatBrain
 #endif
             if (!calibrating && k != null && !listening)
             {
+                if (battleResult.HasValue && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame))
+                {
+                    Begin(map, firstSlot, endSlot, false, runPosition, cmh);
+                    if (!track) arena.ResetCombat(true);
+                    return;
+                }
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
                 if (k.f6Key.wasPressedThisFrame) debug = !debug;
                 if (k.f7Key.wasPressedThisFrame)
@@ -413,6 +424,9 @@ namespace BeatBrain
                 {
                     bool enable = !arena.Battle.Active;
                     arena.ResetCombat(enable);
+                    hud.Reset();
+                    combo = 0;
+                    timing = null;
                     battleStart = Math.Max(firstSlot / BeatMap.Slots,
                         1 + (int)Math.Floor((SongTime - delay - GridOffset) / Period));
                     Notify(enable ? "Enemies ON" : "Practice target");
@@ -442,7 +456,7 @@ namespace BeatBrain
             if (!calibrating && !listening) ExpireNotes(now - delay);
             if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
-                if (arena.Battle.Active) FinishBattle("TRACK CLEAR");
+                if (arena.Battle.Active) FinishBattle(true);
                 else playing = false;
                 return;
             }
@@ -452,7 +466,7 @@ namespace BeatBrain
                 arena.Battle.Step(beat - battleStart, arena.Position, arena.Invulnerable);
                 if (arena.Battle.Health == 0)
                 {
-                    FinishBattle("GAME OVER");
+                    FinishBattle(false);
                     return;
                 }
             }
@@ -465,13 +479,13 @@ namespace BeatBrain
             }
         }
 
-        void FinishBattle(string result)
+        void FinishBattle(bool won)
         {
-            int kills = arena.Battle.Kills;
-            int health = arena.Battle.Health;
+            finalKills = arena.Battle.Kills;
+            finalHealth = arena.Battle.Health;
             StopRun();
             arena.FreezeAfterBattle();
-            battleResult = $"{result}     HP {health}     KILLS {kills}";
+            battleResult = won;
         }
 
         internal bool Note(int slot, out double time)
@@ -502,6 +516,7 @@ namespace BeatBrain
                 if (now - time <= Window + 1e-9) break;
                 nextNote++;
                 combo = Math.Max(0, combo - 1);
+                if (arena.Battle.Active) hud.Record("MISS", combo, skippedNote: true);
                 skipped = true;
                 timing = judgement = "MISS";
                 timingColor = new Color(1f, .32f, .42f);
@@ -531,6 +546,7 @@ namespace BeatBrain
                 timing = judgement = "MISS";
                 timingColor = new Color(1f, .32f, .42f);
                 tapUntil = now + .23;
+                if (arena.Battle.Active) hud.Record("MISS", combo);
                 arena.Fire(3, timingColor);
                 return;
             }
@@ -546,6 +562,7 @@ namespace BeatBrain
                 if (dash)
                 {
                     if (chosen <= lastDash || (paired && chosen != lastShot)) return;
+                    if (!arena.Battle.TryDash(chosen / BeatMap.Slots - battleStart)) return;
                     lastDash = chosen;
                     arena.Dash();
                 }
@@ -573,6 +590,7 @@ namespace BeatBrain
             if (paired) return;
             if (error <= 80) combo++;
             else if (!inWindow) combo = 0;
+            if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
             skipped = false;
             deviation = (float)ms;
@@ -629,13 +647,13 @@ namespace BeatBrain
             }
             if (Event.current.type != EventType.Repaint) return;
             double now = SongTime - delay;
-            if (battleResult != null)
+            if (battleResult.HasValue)
             {
-                GUI.Box(new Rect(Screen.width / 2f - 165, Screen.height / 2f - 38, 330, 76),
-                    battleResult + "\n\nF1  Practice     F2  80 BPM     F9  CMH");
+                hud.Results(battleResult.Value, finalHealth, finalKills,
+                    cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }
-            if (arena.Battle.Active) arena.Battle.DrawHud();
+            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug);
             if (playing && !track && !arena.Battle.Active)
             {
                 float width = Mathf.Min(Screen.width - 12, 440);
@@ -645,8 +663,8 @@ namespace BeatBrain
             }
             bool nearHint = usingReticle && aimPoint.x < 560 && aimPoint.y < 215;
             if (!nearHint && AudioSettings.dspTime < noticeUntil)
-                GUI.Box(new Rect(12, 12, 295, 26), notice);
-            else if (!nearHint && !debug && (!track || !playing))
+                GUI.Box(new Rect(12, arena.Battle.Active ? Screen.height - 42 : 12, 295, 26), notice);
+            else if (!arena.Battle.Active && !nearHint && !debug && (!track || !playing))
                 GUI.Box(new Rect(12, 12, 370, 26), $"{status}   /   F4 Sync   /   F6 Info   /   F7 View");
             bool hidePanel = false;
             if (playing && !listening && player && view)
@@ -662,7 +680,7 @@ namespace BeatBrain
                 if (usingReticle)
                 {
                     Rect result = RhythmLane.DrawReticle(this, now, aimPoint);
-                    if (!track && !debug && now < BeatTime(4) && timing == null)
+                    if (!track && !arena.Battle.Active && !debug && now < BeatTime(4) && timing == null)
                         GUI.Box(result, "Click when rings meet");
                     else
                         DrawTiming(now, result);

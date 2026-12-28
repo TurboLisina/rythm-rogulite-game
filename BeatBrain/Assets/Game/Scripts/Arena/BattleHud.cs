@@ -1,0 +1,174 @@
+using UnityEngine;
+
+namespace BeatBrain
+{
+    internal sealed class BattleHud
+    {
+        static readonly Color Ink = new Color32(9, 10, 25, 238);
+        static readonly Color Panel = new Color32(26, 28, 51, 255);
+        static readonly Color Mint = new Color32(95, 247, 215, 255);
+        static readonly Color Muted = new Color32(177, 186, 212, 255);
+        static readonly Color Gold = new Color32(255, 202, 85, 255);
+        static readonly Color Pink = new Color32(255, 104, 143, 255);
+        static readonly Color White = Color.white;
+
+        int perfect, great, good, missed, skipped, best;
+        GUIStyle style;
+
+        public void Reset()
+        {
+            perfect = great = good = missed = skipped = best = 0;
+        }
+
+        public void Record(string grade, int combo, bool skippedNote = false)
+        {
+            best = Mathf.Max(best, combo);
+            if (skippedNote) skipped++;
+            else if (grade == "PERFECT") perfect++;
+            else if (grade == "GREAT") great++;
+            else if (grade == "GOOD") good++;
+            else missed++;
+        }
+
+        static void Fill(float x, float y, float w, float h, Color color)
+        {
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+            GUI.color = White;
+        }
+
+        void Label(float x, float y, float w, float h, string value, int size, Color color,
+            TextAnchor align = TextAnchor.MiddleLeft)
+        {
+            style ??= new GUIStyle(GUI.skin.label)
+            {
+                fontStyle = FontStyle.Bold, padding = new RectOffset(), wordWrap = false
+            };
+            style.alignment = align;
+            style.fontSize = size;
+            style.normal.textColor = color;
+            GUI.Label(new Rect(x, y, w, h), value, style);
+        }
+
+        static string Clock(double t)
+        {
+            int s = Mathf.Max(0, (int)System.Math.Ceiling(t));
+            return $"{s / 60:00}:{s % 60:00}";
+        }
+
+        static Vector2 ScreenPoint(Camera view, Vector2 world, float scale)
+        {
+            Vector3 p = view.WorldToScreenPoint(world);
+            return new Vector2(p.x, Screen.height - p.y) / scale;
+        }
+
+        public void Draw(PrototypeArena arena, Camera view, Transform player, double left, bool debug)
+        {
+            var battle = arena.Battle;
+            var saved = GUI.matrix;
+            Color previous = GUI.color;
+            float scale = Mathf.Min(Screen.width / 610f, Mathf.Clamp(Screen.height / 800f, .85f, 1.6f));
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            float width = Screen.width / scale;
+            float height = Screen.height / scale;
+            float y = debug ? 146 / scale : 14;
+            Color life = battle.Health > 30 ? Mint : Pink;
+            Fill(14, y, 247, 58, Ink);
+            Fill(14, y, 3, 58, life);
+            Fill(30, y + 14, 14, 5, life);
+            Fill(34.5f, y + 9.5f, 5, 14, life);
+            Label(52, y + 2, 62, 29, battle.Health.ToString(), 22, White);
+            for (int i = 0; i < 10; i++)
+            {
+                Fill(30 + 8 * i, y + 38, 6, 8, Panel);
+                float amount = Mathf.Clamp01(battle.Health / 10f - i);
+                if (amount > 0) Fill(30 + 8 * i, y + 38, 6 * amount, 8, life);
+            }
+            Fill(123, y + 10, 1, 38, Panel);
+            bool empty = battle.Ammo == 0;
+            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : "ПУЛЕМЁТ", 12, empty ? Gold : Muted);
+            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
+                empty ? 15 : 21, battle.Ammo <= 10 ? Gold : White);
+
+            float right = width - 179;
+            Fill(right, 14, 165, 58, Ink);
+            Label(right + 12, 19, 71, 18, "УБИТО", 11, Muted);
+            Label(right + 12, 37, 71, 29, battle.Kills.ToString(), 21, White);
+            Label(right + 84, 19, 74, 18, "ОСТАЛОСЬ", 11, Muted);
+            Label(right + 84, 37, 74, 29, double.IsInfinity(left) ? "—" : Clock(left), 20, Mint);
+
+            // Two small chevrons under the player, independent of the aim reticle.
+            Vector2 hero = ScreenPoint(view, player.position, scale);
+            float py = Mathf.Min(height - 14, hero.y + Screen.height / scale * .054f);
+            for (int i = 0; i < ArenaBattle.MaxDashes; i++)
+            {
+                float px = hero.x - 12 + i * 14;
+                Color tint = i < battle.Charges ? Mint : new Color32(85, 88, 121, 255);
+                for (int k = 0; k < 5; k++)
+                {
+                    Fill(px + k - 1, py + k - 1, 7, 3, Ink);
+                    Fill(px + k - 1, py + 7 - k, 7, 3, Ink);
+                }
+                for (int k = 0; k < 5; k++)
+                {
+                    Fill(px + k, py + k, 5, 1, tint);
+                    Fill(px + k, py + 8 - k, 5, 1, tint);
+                }
+            }
+
+            if (empty)
+            {
+                Vector2 pos = ScreenPoint(view, battle.PickupPosition, scale);
+                float x = Mathf.Clamp(pos.x - 70, 8, width - 148);
+                float top = Mathf.Clamp(pos.y - 72, 80, height - 38);
+                bool close = battle.InReach(arena.Position);
+                Fill(x, top, 140, 25, Ink);
+                Label(x, top, 140, 25, close ? "E   ПОДОБРАТЬ" : "ПУЛЕМЁТ", 13,
+                    close ? Mint : Gold, TextAnchor.MiddleCenter);
+            }
+            GUI.matrix = saved;
+            GUI.color = previous;
+        }
+
+        public void Results(bool won, int hp, int kills, string track)
+        {
+            var saved = GUI.matrix;
+            Color previous = GUI.color;
+            Fill(0, 0, Screen.width, Screen.height, new Color(.02f, .02f, .06f, .83f));
+            float scale = Mathf.Min(Screen.width / 580f, Screen.height / 425f, 1.55f);
+            GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width * .5f - 266 * scale,
+                Screen.height * .5f - 193 * scale, 0), Quaternion.identity, new Vector3(scale, scale, 1));
+            Color accent = won ? Mint : Pink;
+            Fill(0, 0, 532, 386, Ink);
+            Fill(0, 0, 532, 4, accent);
+            Label(28, 20, 480, 20, "BEAT//BRAIN     /     " + track, 13, Muted);
+            Label(28, 43, 480, 48, won ? "Арена пройдена" : "Поражение", 33, accent);
+            void Stat(int column, string name, string value)
+            {
+                int x = 28 + column * 162;
+                Fill(x, 104, 152, 74, Panel);
+                Label(x + 13, 110, 132, 24, name, 12, Muted);
+                Label(x + 13, 133, 132, 37, value, 25, White);
+            }
+            Stat(0, "ЗДОРОВЬЕ", $"{hp} / 100");
+            Stat(1, "УБИТО", kills.ToString());
+            Stat(2, "МАКС. КОМБО", $"×{best}");
+            void Row(int x, int y, string name, int count, Color tint)
+            {
+                Label(x, y, 164, 29, name, 15, tint);
+                Label(x + 163, y, 60, 29, count.ToString(), 17, White, TextAnchor.MiddleRight);
+            }
+            Row(28, 196, "PERFECT", perfect, Mint);
+            Row(28, 228, "GREAT", great, new Color32(170, 247, 105, 255));
+            Row(28, 260, "GOOD", good, Gold);
+            Row(279, 196, "Мимо ритма", missed, Pink);
+            Row(279, 228, "Пропущено нот", skipped, Pink);
+            Row(279, 260, "Получено урона", 100 - hp, Muted);
+            Fill(28, 306, 476, 1, Panel);
+            Label(0, 317, 532, 28, "ENTER    Повторить", 17, accent, TextAnchor.MiddleCenter);
+            Label(0, 348, 532, 24, "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
+            GUI.matrix = saved;
+            GUI.color = previous;
+        }
+    }
+}

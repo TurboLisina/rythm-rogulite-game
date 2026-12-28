@@ -24,6 +24,14 @@ namespace BeatBrain
         readonly Bolt[] bolts = new Bolt[10];
         readonly Vector2 limits;
         int boltIndex, beat, cycle;
+        public const int Magazine = 64;
+        public const int MaxDashes = 2;
+        const int RecoveryBeats = 4;
+        readonly Transform pickup;
+        int rechargeAt;
+        public int Ammo { get; private set; }
+        public int Charges { get; private set; }
+        public Vector2 PickupPosition => pickup.position;
         float hurtUntil;
         public bool Active => root.gameObject.activeSelf;
         public int Health { get; private set; }
@@ -32,6 +40,14 @@ namespace BeatBrain
         public ArenaBattle(PrototypeArena arena, Vector2 walls)
         {
             limits = walls - Vector2.one * .65f;
+            pickup = new GameObject("Spare machine gun").transform;
+            pickup.SetParent(root, false);
+            arena.Box(pickup, "Frame", 0, 0, 1.24f, .82f, 0x59F5D1, 4);
+            arena.Box(pickup, "Case", 0, 0, 1.14f, .72f, 0x091C28, 5);
+            arena.Box(pickup, "Receiver", -.11f, .06f, .62f, .19f, 0x59F5D1, 6);
+            arena.Box(pickup, "Barrel", .31f, .08f, .30f, .08f, 0xD5FFEF, 6);
+            arena.Box(pickup, "Grip", -.24f, -.10f, .13f, .22f, 0x59F5D1, 6);
+            arena.Box(pickup, "Magazine", .06f, -.11f, .12f, .21f, 0xD5FFEF, 6);
             for (int i = 0; i < enemies.Length; i++)
             {
                 bool ranged = i == 1;
@@ -81,6 +97,10 @@ namespace BeatBrain
             root.gameObject.SetActive(enabled);
             if (!enabled) return;
             Health = 100;
+            Ammo = Magazine;
+            Charges = MaxDashes;
+            rechargeAt = 0;
+            pickup.gameObject.SetActive(false);
             Kills = boltIndex = cycle = 0;
             beat = -1;
             hurtUntil = 0;
@@ -91,6 +111,46 @@ namespace BeatBrain
                 enemies[i].body.gameObject.SetActive(false);
             }
             foreach (var bolt in bolts) bolt.body.gameObject.SetActive(false);
+        }
+
+        public void SpendRound(Vector2 hero)
+        {
+            if (Ammo <= 0) return;
+            Ammo--;
+            if (Ammo > 0) return;
+            Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
+            pickup.position = hero + inward * 2.6f;
+            pickup.gameObject.SetActive(true);
+        }
+
+        public bool InReach(Vector2 hero) =>
+            Active && Ammo == 0 && (hero - PickupPosition).sqrMagnitude <= 1.5f * 1.5f;
+
+        public void Collect(Vector2 hero)
+        {
+            if (!InReach(hero)) return;
+            Ammo = Magazine;
+            pickup.gameObject.SetActive(false);
+        }
+
+        void Recover(int currentBeat)
+        {
+            while (Charges < MaxDashes && currentBeat >= rechargeAt)
+            {
+                Charges++;
+                rechargeAt += RecoveryBeats;
+            }
+        }
+
+        public bool TryDash(int noteBeat)
+        {
+            if (!Active) return true;
+            // An early tap counts on its intended beat, including the recharge beat.
+            Recover(noteBeat);
+            if (Charges == 0) return false;
+            if (Charges == MaxDashes) rechargeAt = noteBeat + RecoveryBeats;
+            Charges--;
+            return true;
         }
 
         static void SetHp(Enemy enemy, int value)
@@ -159,6 +219,7 @@ namespace BeatBrain
         public void Step(int currentBeat, Vector2 hero, bool immune)
         {
             if (!Active || currentBeat < 0 || Health == 0) return;
+            Recover(currentBeat);
             bool newBeat = currentBeat > beat;
             beat = currentBeat;
             float dt = Time.deltaTime;
@@ -230,9 +291,5 @@ namespace BeatBrain
             }
         }
 
-        public void DrawHud()
-        {
-            GUI.Box(new Rect(Screen.width - 188, 12, 176, 30), $"HP  {Health} / 100     KILLS  {Kills}");
-        }
     }
 }

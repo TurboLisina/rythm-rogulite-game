@@ -21,6 +21,8 @@ namespace BeatBrain
         Camera view;
         Rigidbody2D player;
         Transform aim;
+        SpriteRenderer fist;
+        float punchUntil;
         Sprite pixel;
         Vector2 movement;
         readonly Vector2 target = new Vector2(4, 0);
@@ -104,6 +106,8 @@ namespace BeatBrain
             }
             aim = new GameObject("Aim").transform;
             aim.SetParent(body, false);
+            fist = Box(body, "Fist", 0, 0, .30f, .30f, 0x6BFFE8, 6).GetComponent<SpriteRenderer>();
+            fist.enabled = false;
             Box(aim, "Barrel", .55f, 0, .52f, .14f, 0xD4FFFD, 5);
             Box(aim, "Tip", .82f, 0, .13f, .18f, 0x32F9EB, 6);
         }
@@ -129,6 +133,9 @@ namespace BeatBrain
         {
             frozen = false;
             Battle.Reset(combat);
+            aim.gameObject.SetActive(true);
+            fist.enabled = false;
+            punchUntil = 0;
             dummy.SetActive(!combat);
             dashRemaining = safeUntil = 0;
             streak.enabled = false;
@@ -159,6 +166,21 @@ namespace BeatBrain
             Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
             Vector2 dir = (point - origin).normalized;
             if (dir == Vector2.zero) dir = aim.right;
+            if (Battle.Active)
+            {
+                if (Battle.Ammo == 0)
+                {
+                    punchUntil = Time.time + .12f;
+                    fist.transform.localPosition = dir * .74f;
+                    fist.transform.right = dir;
+                    fist.color = color;
+                    fist.enabled = true;
+                    Battle.Hit(origin, dir, 1.05f, damage);
+                    return;
+                }
+                Battle.SpendRound(origin);
+                if (Battle.Ammo == 0) aim.gameObject.SetActive(false);
+            }
             ref Shot shot = ref shots[cursor];
             cursor = (cursor + 1) % shots.Length;
             shot.direction = dir;
@@ -194,6 +216,17 @@ namespace BeatBrain
 
         void Update()
         {
+            if (fist.enabled && Time.time >= punchUntil) fist.enabled = false;
+            if (Battle.Active && Battle.Ammo == 0 && Keyboard.current != null &&
+                Keyboard.current.eKey.wasPressedThisFrame)
+            {
+                Battle.Collect(player.position);
+                if (Battle.Ammo > 0)
+                {
+                    aim.gameObject.SetActive(true);
+                    fist.enabled = false;
+                }
+            }
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
                 if (shots[i].sprite.enabled) Advance(ref shots[i], 26 * Time.deltaTime);
