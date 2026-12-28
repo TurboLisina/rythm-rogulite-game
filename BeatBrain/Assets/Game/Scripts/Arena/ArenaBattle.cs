@@ -98,6 +98,7 @@ namespace BeatBrain
         public int BeatsLeft => WaveBeats - Mathf.Max(0, beat) % WaveBeats;
         const int DangerRed = 0xFF4955, TimerRed = 0xFF989E;
         const float GunnerRate = .70f;
+        const float GunnerDistance = 7.05f;
         const float GunnerWindup = .4f, BoltSpeed = 5.8f;
         readonly System.Random gunnerRandom = new System.Random();
         const float SlamRadius = 2.1f, Windup = .8f;
@@ -1139,7 +1140,7 @@ namespace BeatBrain
                     }
                 }
                 else
-                    pos += dir * Mathf.Clamp(distance - 4.7f, -2.2f * moveDt, 2.2f * moveDt);
+                    pos += dir * Mathf.Clamp(distance - GunnerDistance, -2.2f * moveDt, 2.2f * moveDt);
 
                 foreach (var other in enemies)
                 {
