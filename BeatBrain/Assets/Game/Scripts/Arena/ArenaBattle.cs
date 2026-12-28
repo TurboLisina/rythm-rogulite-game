@@ -2,6 +2,8 @@ using UnityEngine;
 
 namespace BeatBrain
 {
+    internal enum ThrowGrade { Miss, Great, Perfect }
+
     internal sealed class ArenaBattle
     {
         sealed class Enemy
@@ -22,7 +24,9 @@ namespace BeatBrain
         sealed class ThrownGun
         {
             public Transform body;
-            public Transform trail;
+            public readonly SpriteRenderer[] trail = new SpriteRenderer[12];
+            public Color trailColor;
+            public float trailTime, trailWidth;
             public Transform[] sparks = new Transform[6];
             public Vector2 direction, origin;
             public int damage;
@@ -31,7 +35,7 @@ namespace BeatBrain
             public void Hide()
             {
                 body.gameObject.SetActive(false);
-                trail.gameObject.SetActive(false);
+                foreach (var part in trail) part.enabled = false;
                 foreach (var spark in sparks) spark.gameObject.SetActive(false);
             }
         }
@@ -136,9 +140,11 @@ namespace BeatBrain
             world.Box(body, "Grip inset", -.18f, -.2f, .08f, .2f, tint, 9);
             world.Box(body, "Receiver", -.13f, 0, .56f, .24f, tint, 9);
             world.Box(body, "Barrel", .26f, 0, .42f, !shotgun ? .12f : .2f, 0xD4FFFD, 8);
-            world.Box(body, "Muzzle", .47f, 0, .1f, .22f, tint, 9);
+            world.Box(body, "Muzzle", MuzzleOffset, 0, .1f, .22f, tint, 9);
             var gun = new ThrownGun { body = body, shotgun = shotgun };
-            gun.trail = world.Box(root, "Throw trail", 0, 0, 1, .09f, tint, 7);
+            for (int i = 0; i < gun.trail.Length; i++)
+                gun.trail[i] = world.Box(root, "Throw trail", 0, 0, 1, .09f, tint, 7)
+                    .GetComponent<SpriteRenderer>();
             for (int i = 0; i < gun.sparks.Length; i++)
                 gun.sparks[i] = world.Box(root, "Impact", 0, 0, .3f, .06f, i % 2 == 0 ? tint : 0xFFF4BB, 10);
             gun.Hide();
@@ -202,22 +208,62 @@ namespace BeatBrain
             pickup.gameObject.SetActive(false);
         }
 
-        public void ThrowWeapon(Vector2 origin, Vector2 direction, int damage)
+        public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
         {
             if (!Active || Unarmed) return;
             DropCase(origin);
             var gun = AcquireGun(Shotgun);
             gun.age = gun.impact = 0;
             gun.origin = origin;
-            gun.body.localScale = Vector3.one * 1.45f;
+            gun.body.localScale = Vector3.one * ThrowScale;
             gun.body.position = origin;
             gun.body.right = direction;
             gun.direction = direction;
-            gun.damage = damage;
+            (gun.damage, gun.trailColor, gun.trailTime, gun.trailWidth) = grade switch
+            {
+                ThrowGrade.Perfect => (30, Color.cyan, .21f, .19f),
+                ThrowGrade.Great => (20, Color.green, .145f, .135f),
+                _ => (0, new Color(1f, .32f, .42f), .095f, .09f)
+            };
             gun.body.gameObject.SetActive(true);
             if (Shotgun) hasShotgun = false;
             else hasGun = false;
             if (!Unarmed) Shotgun = hasShotgun;
+        }
+
+        const float ThrowSpeed = 15f;
+        const float ThrowSpin = -780f;
+        const float ThrowScale = 1.45f;
+        const float MuzzleOffset = .47f;
+
+        // Sample the rotating muzzle at fixed time intervals, independent of frame rate.
+        static Vector2 MuzzleAt(ThrownGun gun, float time)
+        {
+            Vector2 axis = Quaternion.Euler(0, 0, ThrowSpin * time) * (Vector3)gun.direction;
+            return gun.origin + gun.direction * (ThrowSpeed * time) + axis * (MuzzleOffset * ThrowScale);
+        }
+
+        static void DrawThrowTrail(ThrownGun gun, float flight)
+        {
+            Vector2 head = MuzzleAt(gun, flight);
+            for (int i = 0; i < gun.trail.Length; i++)
+            {
+                var part = gun.trail[i];
+                float age = (float)i / gun.trail.Length;
+                part.enabled = flight > age * gun.trailTime;
+                if (!part.enabled) continue;
+                float time = Mathf.Max(0, flight - (i + 1) * gun.trailTime / gun.trail.Length);
+                Vector2 tail = MuzzleAt(gun, time);
+                Vector2 line = head - tail;
+                float width = gun.trailWidth * (1 - age);
+                Color tint = gun.trailColor;
+                tint.a = 1 - age;
+                part.color = tint;
+                part.transform.position = (head + tail) * .5f;
+                if (line.sqrMagnitude > 1e-8f) part.transform.right = line.normalized;
+                part.transform.localScale = new Vector3(line.magnitude + width * .35f, width, 1);
+                head = tail;
+            }
         }
 
         void AdvanceThrows(float dt)
@@ -230,7 +276,7 @@ namespace BeatBrain
                     gun.impact += dt;
                     float t = Mathf.Clamp01(gun.impact / .18f);
                     if (t >= 1) { gun.Hide(); continue; }
-                    gun.body.localScale = Vector3.one * (1.45f * (1 - t));
+                    gun.body.localScale = Vector3.one * (ThrowScale * (1 - t));
                     gun.body.Rotate(0, 0, 420f * dt);
                     for (int i = 0; i < gun.sparks.Length; i++)
                     {
@@ -257,25 +303,20 @@ namespace BeatBrain
                 }
 
                 float flight = gun.age - windup;
-                if (flight <= dt) gun.body.right = gun.direction;
                 float step = Mathf.Min(dt, flight);
-                Vector2 from = gun.origin + gun.direction * (15f * (flight - step));
-                float distance = 15f * step;
+                Vector2 from = gun.origin + gun.direction * (ThrowSpeed * (flight - step));
+                float distance = ThrowSpeed * step;
                 Vector2 to = from + gun.direction * distance;
                 gun.body.position = to;
-                gun.body.Rotate(0, 0, -780f * step);
+                gun.body.right = Quaternion.Euler(0, 0, ThrowSpin * flight) * (Vector3)gun.direction;
                 if (Hit(from, gun.direction, distance, gun.damage, new Vector2(.42f, .32f)) ||
                     Mathf.Abs(to.x) > limits.x + .65f || Mathf.Abs(to.y) > limits.y + .65f)
                 {
                     gun.impact = .001f;
-                    gun.trail.gameObject.SetActive(false);
+                    foreach (var part in gun.trail) part.enabled = false;
                     continue;
                 }
-                float length = Mathf.Min(1.55f, flight * 15f);
-                gun.trail.gameObject.SetActive(true);
-                gun.trail.right = gun.direction;
-                gun.trail.position = to - gun.direction * (length * .5f);
-                gun.trail.localScale = new Vector3(length, .095f, 1);
+                DrawThrowTrail(gun, flight);
             }
         }
 

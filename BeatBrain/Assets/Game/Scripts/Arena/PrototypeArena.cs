@@ -209,10 +209,10 @@ namespace BeatBrain
             return dir == Vector2.zero ? (Vector2)aim.right : dir;
         }
 
-        internal void ThrowWeapon(int damage)
+        internal void ThrowWeapon(ThrowGrade grade)
         {
             Vector2 origin = player.transform.position;
-            Battle.ThrowWeapon(origin, AimDirection(origin), damage);
+            Battle.ThrowWeapon(origin, AimDirection(origin), grade);
             RefreshWeapon();
         }
 

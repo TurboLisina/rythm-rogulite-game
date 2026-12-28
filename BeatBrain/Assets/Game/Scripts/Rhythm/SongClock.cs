@@ -352,7 +352,7 @@ namespace BeatBrain
                     int slot = SlotAt(pressed - delay);
                     while (boostSlot + BoostStride <= slot) boostSlot += BoostStride;
                     bool available = boostSlot < boostEndSlot;
-                    arena.ThrowWeapon(available ? 30 : 0);
+                    arena.ThrowWeapon(available ? ThrowGrade.Perfect : ThrowGrade.Miss);
                     if (available) boostSlot += BoostStride;
                 }
                 return;
@@ -600,7 +600,7 @@ namespace BeatBrain
             // No free shots in rests or before the metronome starts.
             if (chosen < 0 || Math.Abs(now - nearest) > Period * .5 + 1e-9)
             {
-                if (manual) arena.ThrowWeapon(0);
+                if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
                 return;
             }
             if (dash && chosen % BeatMap.Slots != 0) return;
@@ -621,7 +621,7 @@ namespace BeatBrain
                 // Both mouse buttons share one attempt per note, including a Miss.
                 if (chosen <= lastShot || (paired && (!inWindow || chosen != lastDash)))
                 {
-                    if (manual) arena.ThrowWeapon(0);
+                    if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
                     return;
                 }
                 lastShot = chosen;
@@ -653,7 +653,7 @@ namespace BeatBrain
             if (!dash)
             {
                 if (empty && !manual) dryFire.Play();
-                if (manual || empty) arena.ThrowWeapon(perfect ? 30 : inWindow ? 20 : 0);
+                if (manual || empty) arena.ThrowWeapon(perfect ? ThrowGrade.Perfect : inWindow ? ThrowGrade.Great : ThrowGrade.Miss);
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect);
             }
