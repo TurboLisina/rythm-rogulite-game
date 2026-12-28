@@ -102,13 +102,13 @@ namespace BeatBrain
                     ? Mathf.Clamp01((float)(boostLeft / ArenaBattle.GodBpmDuration))
                     : (combo % ArenaBattle.GodBpmThreshold) / (float)ArenaBattle.GodBpmThreshold;
                 Fill(14, y + 91, 109, 3, Panel);
-                Fill(14, y + 91, 109 * progress, 3, Gold);
+                Fill(14, y + 91, 109 * progress, 3, boosted ? RhythmLane.BoostBlue : Gold);
             }
             Fill(123, y + 10, 1, 38, Panel);
             bool empty = !boosted && battle.Ammo == 0;
-            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : "ПУЛЕМЁТ", 12, empty || boosted ? Gold : Muted);
+            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : "ПУЛЕМЁТ", 12, boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
             Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
-                empty ? 15 : 21, boosted || battle.Ammo <= 10 ? Gold : White);
+                empty ? 15 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= 10 ? Gold : White);
 
             float right = width - 179;
             Fill(right, 14, 165, 58, Ink);

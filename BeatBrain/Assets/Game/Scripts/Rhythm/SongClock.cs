@@ -679,8 +679,9 @@ namespace BeatBrain
                     cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }
-            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo,
-                Math.Min(ArenaBattle.GodBpmDuration, Math.Max(0, boostUntil - now)));
+            double boostLeft = arena.Battle.Active
+                ? Math.Clamp(boostUntil - now, 0, ArenaBattle.GodBpmDuration) : 0;
+            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo, boostLeft);
             else if (playing && !listening) hud.DrawCombo(debug ? 180 : 46, combo);
             if (playing && !track && !arena.Battle.Active)
             {
@@ -705,11 +706,11 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
-                if (usingReticle) RhythmLane.DrawReticle(this, now, aimPoint, compactLane);
+                if (usingReticle) RhythmLane.DrawReticle(this, now, aimPoint, compactLane, boostLeft);
                 Vector3 head = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
                 if (head.z > 0)
                     RhythmLane.DrawOverhead(this, now, new Vector2(head.x, Screen.height - head.y),
-                        compactLane, usingReticle, aimPoint);
+                        compactLane, usingReticle, aimPoint, boostLeft);
                 hidePanel = usingReticle && aimPoint.x < 550 && aimPoint.y < 320;
             }
             if (!debug || hidePanel || listening) return;

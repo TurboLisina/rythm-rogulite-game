@@ -33,12 +33,14 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
+        internal static readonly Color BoostBlue = new Color32(45, 154, 255, 255);
+
         const float Speed = 320f;
         static double Preview(bool compact) => compact ? .24 : .36;
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
         public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
-            bool aiming, Vector2 aim)
+            bool aiming, Vector2 aim, double boostLeft)
         {
             float scale = Scale;
             float half = Mathf.Min(Screen.width / 2f, (17 + Speed * (float)Preview(compact)) * scale);
@@ -55,19 +57,27 @@ namespace BeatBrain
                     point.y = above >= margin ? above : cursor.yMax + margin + 4;
                 }
             }
-            DrawReticle(clock, now, point, compact, true);
+            DrawReticle(clock, now, point, compact, boostLeft, true);
         }
 
-        public static void DrawReticle(SongClock clock, double now, Vector2 center, bool compact, bool overhead = false)
+        public static void DrawReticle(SongClock clock, double now, Vector2 center, bool compact, double boostLeft, bool overhead = false)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
             float scale = Scale;
             float radius = 12 * scale;
+            bool boosted = boostLeft > 0;
+            Color accent = boosted ? BoostBlue : Color.white;
             if (!overhead)
             {
-                DrawArc(center, radius, true);
-                DrawArc(center, radius, false);
+                DrawArc(center, radius, true, accent);
+                DrawArc(center, radius, false, accent);
+            }
+            if (boosted)
+            {
+                DrawCountdown(center, compact, overhead, boostLeft);
+                GUI.color = previous;
+                return;
             }
             float target = 6 * scale;
             Chevron(center, -target, scale, Rail, true);
@@ -100,14 +110,45 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        static void DrawArc(Vector2 center, float radius, bool top)
+        static void DrawCountdown(Vector2 center, bool compact, bool overhead, double left)
+        {
+            float scale = Scale;
+            float gap = overhead ? 2 * scale : 17 * scale;
+            float segment = (compact ? 12 : 17) * scale;
+            float height = 5 * scale;
+            // Each side shows the same three seconds, including at the screen edges.
+            Color fill = Color.Lerp(BoostBlue, new Color32(140, 221, 255, 255),
+                Mathf.Clamp01(1f - (float)left));
+            float remaining = 3f * (float)(left / ArenaBattle.GodBpmDuration);
+            for (int i = 0; i < 3; i++)
+            {
+                float offset = gap + i * (segment + 3 * scale);
+                float width = segment * Mathf.Clamp01(remaining - i);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float edge = center.x + side * offset;
+                    float x = side < 0 ? edge - segment : edge;
+                    float y = center.y - height / 2;
+                    Pill(new Rect(x - 1, y - 1, segment + 2, height + 2), Ink, 0);
+                    Pill(new Rect(x, y, segment, height), new Color32(24, 55, 96, 255), 0);
+                    if (width > 0)
+                        Pill(new Rect(side < 0 ? edge - width : edge, y, width, height), fill, 0);
+                }
+            }
+            if (overhead) return;
+            float r = 3 * scale;
+            Pill(new Rect(center.x - r - 1, center.y - r - 1, 2 * r + 2, 2 * r + 2), Ink, 0);
+            Pill(new Rect(center.x - r, center.y - r, 2 * r, 2 * r), BoostBlue, 0);
+        }
+
+        static void DrawArc(Vector2 center, float radius, bool top, Color accent)
         {
             float outer = radius + 2;
             float height = radius * .28f + 2;
             float y = top ? -outer : outer - height;
             GUI.BeginGroup(new Rect(center.x - outer, center.y + y, outer * 2, height));
             Pill(new Rect(0, -y - outer, outer * 2, outer * 2), Ink, radius * .18f + 3);
-            Pill(new Rect(2, -y - radius, radius * 2, radius * 2), Color.white, radius * .18f);
+            Pill(new Rect(2, -y - radius, radius * 2, radius * 2), accent, radius * .18f);
             GUI.EndGroup();
         }
 
