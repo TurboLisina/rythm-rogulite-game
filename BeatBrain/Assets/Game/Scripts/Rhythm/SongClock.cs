@@ -25,33 +25,34 @@ namespace BeatBrain
         bool holdOffered;
         internal int ReleaseSlot => heldButton == null ? -1 : holdStart + BeatMap.Slots;
 
-        void ClearHold()
+        void ResetHold()
         {
             heldButton = null;
             holdStart = -1;
             holdOffered = false;
         }
 
-        // Lock the input pattern when this pair first enters view, even across a swap.
-        internal bool IsHold(int slot)
+        // A visible pair belongs to the chart until it scrolls out, even after release.
+        internal bool IsHold(int slot) => holdOffered && slot == holdStart;
+
+        void PrepareHold(int slot)
         {
-            if (!track || !arena.Battle.Active || slot < firstSlot ||
-                slot % (4 * BeatMap.Slots) != 2 * BeatMap.Slots) return false;
-            if (slot == holdStart && arena.Battle.Ammo < 2) holdOffered = false;
-            if (slot != holdStart)
+            const int beat = BeatMap.Slots;
+            if (!track || !arena.Battle.Active || heldButton != null || slot <= holdStart ||
+                slot < firstSlot || slot % (4 * beat) != 2 * beat) return;
+
+            holdStart = slot;
+            holdOffered = false;
+            if (!arena.Battle.Shotgun || arena.Battle.Ammo < 2 ||
+                !Note(slot, out _) || !Note(slot + beat, out _)) return;
+            for (int i = 1; i < beat; i++)
             {
-                if (heldButton != null || !Note(slot, out _) || !Note(slot + BeatMap.Slots, out _)) return false;
-                for (int i = 1; i < BeatMap.Slots; i++)
-                    if (Note(slot + i, out _)) return false;
-                // Do not hide a rapid follow-up while the release window is still open.
-                for (int i = 1; i < BeatMap.Slots; i++)
-                    if (i * Period / BeatMap.Slots < 2 * Window && Note(slot + BeatMap.Slots + i, out _))
-                        return false;
-                holdStart = slot;
-                holdOffered = arena.Battle.Shotgun && arena.Battle.Ammo >= 2;
+                if (Note(slot + i, out _)) return;
+                if (i * Period / beat < 2 * Window && Note(slot + beat + i, out _)) return;
             }
-            return holdOffered;
+            holdOffered = true;
         }
+
         double boostUntil = double.NegativeInfinity;
         const int BoostStride = BeatMap.Slots / 2;
         int boostSlot, boostEndSlot;
@@ -246,7 +247,7 @@ namespace BeatBrain
 
         internal void StopRun()
         {
-            ClearHold();
+            ResetHold();
             boostUntil = double.NegativeInfinity;
             playing = listening = calibrating = false;
             battleResult = null;
@@ -313,7 +314,7 @@ namespace BeatBrain
 
         void OnDisable()
         {
-            ClearHold();
+            heldButton = null;
             taps?.Disable();
             RestoreCursor();
         }
@@ -322,7 +323,7 @@ namespace BeatBrain
         {
             if (!focused)
             {
-                ClearHold();
+                heldButton = null;
                 RestoreCursor();
             }
         }
@@ -381,7 +382,7 @@ namespace BeatBrain
                 }
                 if (dash) { DashWithoutGrade(pressed - delay); return; }
                 if (!manual) return;
-                ClearHold();
+                heldButton = null;
             }
             if (calibrating)
             {
@@ -523,7 +524,7 @@ namespace BeatBrain
                 if (playing && k.f10Key.wasPressedThisFrame)
                 {
                     bool enable = !arena.Battle.Active;
-                    ClearHold();
+                    ResetHold();
                     arena.ResetCombat(enable);
                     hud.Reset();
                     combo = 0;
@@ -561,9 +562,16 @@ namespace BeatBrain
                 (wheel != null && wheel.scroll.ReadValue().y != 0)))
             {
                 arena.SwitchWeapon();
-                if (heldButton != null && arena.Battle.Ammo == 0) ClearHold();
+                if (heldButton != null && arena.Battle.Ammo == 0) heldButton = null;
             }
             double now = SongTime;
+            if (track && arena.Battle.Active && now - delay >= boostUntil)
+            {
+                const int bar = BeatMap.Slots * 4;
+                int visible = SlotAt(now - delay + RhythmLane.Preview(compactLane));
+                int offset = 2 * BeatMap.Slots;
+                if (visible >= offset) PrepareHold(offset + (visible - offset) / bar * bar);
+            }
             if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
                 if (arena.Battle.Active) FinishBattle(true);
@@ -645,7 +653,7 @@ namespace BeatBrain
         void FinishHold(double now, bool expired = false)
         {
             int end = ReleaseSlot;
-            ClearHold();
+            heldButton = null;
             if (expired) now = Math.Max(now, SlotTime(end) + Window + .001);
             ShowTiming(now, false, false, false, null, end);
         }
@@ -671,6 +679,14 @@ namespace BeatBrain
             // No free shots in rests or before the metronome starts.
             if (chosen < 0 || (!releasing && Math.Abs(now - nearest) > Period * .5 + 1e-9))
             {
+                if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
+                return;
+            }
+            PrepareHold(chosen);
+            if (!releasing && IsHold(chosen - BeatMap.Slots))
+            {
+                // A tail is never a separate attack, even if the head was skipped.
+                if (dash) DashWithoutGrade(now);
                 if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
                 return;
             }

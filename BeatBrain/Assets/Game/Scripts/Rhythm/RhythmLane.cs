@@ -37,14 +37,14 @@ namespace BeatBrain
 
         static readonly Color HoldColor = new Color32(194, 137, 255, 255);
         const float Speed = 320f;
-        static double Preview(bool compact) => compact ? .24 : .36;
+        internal static double Preview(bool compact) => compact ? .24 : .36;
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
         public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
             bool aiming, Vector2 aim, double boostLeft)
         {
             float scale = Scale;
-            float half = Mathf.Min(Screen.width / 2f, (17 + Speed * (float)Preview(compact)) * scale);
+            float half = Mathf.Min(Screen.width / 2f, (39 + Speed * (float)Preview(compact)) * scale);
             float margin = 16 * scale;
             point.x = Mathf.Clamp(point.x, half, Screen.width - half);
             point.y = Mathf.Clamp(point.y, margin, Screen.height - margin);
@@ -85,37 +85,45 @@ namespace BeatBrain
             Chevron(center, target, scale, Rail, true);
             Color dotColor = Color.white;
 
-            // Both halves share one chart event. Shortening the lane keeps the same velocity.
+            // Position and visibility depend only on song time. Input changes opacity.
             double preview = Preview(compact);
-            int first = Math.Max(0, clock.SlotAt(now - SongClock.PerfectWindow));
+            int first = Math.Max(0, clock.SlotAt(now - clock.Period - SongClock.Window));
             bool nearest = true;
-            int release = clock.ReleaseSlot;
-            if (release >= 0)
+            for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
             {
-                double left = clock.SlotTime(release) - now;
-                float fraction = Mathf.Clamp01((float)(left / clock.Period));
-                float distance = target + Speed * (float)preview * scale * fraction;
-                HoldRails(center, target, distance, scale, HoldColor);
-                Chevron(center, -distance, scale, HoldColor);
-                Chevron(center, distance, scale, HoldColor);
-                dotColor = Math.Abs(left) <= SongClock.PerfectWindow ? Color.cyan : HoldColor;
-            }
-            for (int slot = first; release < 0 && clock.SlotTime(slot) <= now + preview; slot++)
-            {
-                if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
+                if (clock.IsHold(slot - BeatMap.Slots) || !clock.Note(slot, out double time)) continue;
+                bool hold = clock.IsHold(slot);
                 double left = time - now;
-                if (left < -SongClock.PerfectWindow - 1e-9) continue;
+                double endLeft = hold ? clock.SlotTime(slot + BeatMap.Slots) - now : left;
+                if (endLeft < -SongClock.Window) continue;
 
                 float distance = target + Speed * (float)Math.Max(0, left) * scale;
-                bool hold = clock.IsHold(slot);
+                float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04));
+                float alpha = fadeIn * (nearest ? 1f : .58f);
+                bool spent = clock.Played(slot);
                 Color note = hold ? HoldColor : NoteColor(clock, slot);
-                note.a = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04))
-                    * (nearest ? 1f : .58f);
-                if (hold) HoldRails(center, distance + 6 * scale, distance + 29 * scale, scale, note);
-                if (nearest && left <= SongClock.PerfectWindow) dotColor = note;
-                Chevron(center, -distance, scale, note);
-                Chevron(center, distance, scale, note);
-                nearest = false;
+                if (hold)
+                {
+                    bool holding = clock.ReleaseSlot == slot + BeatMap.Slots;
+                    bool locked = !holding && (spent || left < -SongClock.Window);
+                    // The far tip is visible from the first frame and reaches the target on release.
+                    float reach = (Speed * (float)preview + 22) * scale;
+                    float endDistance = target + reach * Mathf.Clamp01((float)(endLeft / (preview + clock.Period)));
+                    Color tail = HoldColor;
+                    tail.a = alpha * (locked ? .29f : 1f) * FadeOut(endLeft);
+                    HoldRails(center, distance, endDistance, scale, tail);
+                    Chevron(center, -endDistance, scale, tail);
+                    Chevron(center, endDistance, scale, tail);
+                    if (holding && Math.Abs(endLeft) <= SongClock.PerfectWindow) dotColor = Color.cyan;
+                }
+                if (left >= -SongClock.Window)
+                {
+                    note.a = alpha * (spent ? .29f : 1f) * FadeOut(left);
+                    if (!spent && Math.Abs(left) <= SongClock.PerfectWindow) dotColor = note;
+                    Chevron(center, -distance, scale, note);
+                    Chevron(center, distance, scale, note);
+                }
+                if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }
 
             float dot = Mathf.Max(1.4f, (dotColor == Color.white ? 1.8f : 3f) * scale);
@@ -123,6 +131,9 @@ namespace BeatBrain
             Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), dotColor, 0);
             GUI.color = previous;
         }
+
+        static float FadeOut(double left) => Mathf.SmoothStep(0, 1,
+            (float)((left + SongClock.Window) / (SongClock.Window - SongClock.PerfectWindow)));
 
         static void HoldRails(Vector2 center, float inner, float outer, float scale, Color color)
         {
