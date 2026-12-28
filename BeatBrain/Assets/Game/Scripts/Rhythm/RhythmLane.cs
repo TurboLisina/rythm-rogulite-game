@@ -35,6 +35,7 @@ namespace BeatBrain
 
         internal static readonly Color BoostBlue = new Color32(45, 154, 255, 255);
 
+        static readonly Color HoldColor = new Color32(194, 137, 255, 255);
         const float Speed = 320f;
         static double Preview(bool compact) => compact ? .24 : .36;
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
@@ -88,16 +89,29 @@ namespace BeatBrain
             double preview = Preview(compact);
             int first = Math.Max(0, clock.SlotAt(now - SongClock.PerfectWindow));
             bool nearest = true;
-            for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
+            int release = clock.ReleaseSlot;
+            if (release >= 0)
+            {
+                double left = clock.SlotTime(release) - now;
+                float fraction = Mathf.Clamp01((float)(left / clock.Period));
+                float distance = target + Speed * (float)preview * scale * fraction;
+                HoldRails(center, target, distance, scale, HoldColor);
+                Chevron(center, -distance, scale, HoldColor);
+                Chevron(center, distance, scale, HoldColor);
+                dotColor = Math.Abs(left) <= SongClock.PerfectWindow ? Color.cyan : HoldColor;
+            }
+            for (int slot = first; release < 0 && clock.SlotTime(slot) <= now + preview; slot++)
             {
                 if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
                 double left = time - now;
                 if (left < -SongClock.PerfectWindow - 1e-9) continue;
 
                 float distance = target + Speed * (float)Math.Max(0, left) * scale;
-                Color note = NoteColor(clock, slot);
+                bool hold = clock.IsHold(slot);
+                Color note = hold ? HoldColor : NoteColor(clock, slot);
                 note.a = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04))
                     * (nearest ? 1f : .58f);
+                if (hold) HoldRails(center, distance + 6 * scale, distance + 29 * scale, scale, note);
                 if (nearest && left <= SongClock.PerfectWindow) dotColor = note;
                 Chevron(center, -distance, scale, note);
                 Chevron(center, distance, scale, note);
@@ -108,6 +122,19 @@ namespace BeatBrain
             Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
             Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), dotColor, 0);
             GUI.color = previous;
+        }
+
+        static void HoldRails(Vector2 center, float inner, float outer, float scale, Color color)
+        {
+            float length = outer - inner;
+            if (length < 1) return;
+            Color shadow = new Color(0, 0, 0, .8f * color.a);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = center.x + (side < 0 ? -outer : inner);
+                Pill(new Rect(x, center.y - 3 * scale, length, 6 * scale), shadow, 0);
+                Pill(new Rect(x, center.y - 1.7f * scale, length, 3.4f * scale), color, 0);
+            }
         }
 
         static void DrawCountdown(Vector2 center, bool compact, bool overhead, double left)
