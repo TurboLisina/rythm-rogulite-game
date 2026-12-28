@@ -23,7 +23,7 @@ namespace BeatBrain
         AudioSource hurtSound;
         float lastHurt = float.NegativeInfinity;
         bool tinted;
-        internal int OverheadHP => Battle.Active && (Battle.Health < 25 || Time.time - lastHurt < 1.5f)
+        internal int OverheadHP => Battle.Active && (Battle.Health < 25 || Time.time - Mathf.Max(lastHurt, Battle.LastMedkit) < 1.5f)
             ? Battle.Health : -1;
         internal bool Invulnerable => Time.time < safeUntil;
 

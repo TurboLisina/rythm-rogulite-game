@@ -144,6 +144,10 @@ namespace BeatBrain
             public bool Visible => body.gameObject.activeSelf;
             public Vector2 Position => body.position;
         }
+        const int MedkitHeal = 20;
+        readonly Transform[] medkits = new Transform[2];
+        readonly System.Random medkitRandom = new System.Random();
+        public float LastMedkit { get; private set; } = float.NegativeInfinity;
         readonly WeaponPickup[] pickups;
         public IReadOnlyList<WeaponPickup> Pickups => pickups;
         readonly Texture2D auraTexture;
@@ -219,6 +223,7 @@ namespace BeatBrain
             drops[2].bonus = 12;
             drops[3].bonus = 3;
             Layout = new ArenaLayout(world, root, drops);
+            for (int i = 0; i < medkits.Length; i++) medkits[i] = MakeMedkit();
             var all = new List<WeaponPickup>(pickups);
             all.AddRange(drops);
             pickups = all.ToArray();
@@ -367,6 +372,54 @@ namespace BeatBrain
             return texture;
         }
 
+        Transform MakeMedkit()
+        {
+            var kit = new GameObject("Medkit").transform;
+            kit.SetParent(root, false);
+            world.Box(kit, "Outline", 0, 0, 1.14f, .94f, 0x080D20, 4);
+            world.Box(kit, "Handle", 0, .48f, .44f, .18f, 0xBAFFDE, 5);
+            world.Box(kit, "Case", 0, 0, 1.02f, .82f, 0x24E58B, 5);
+            world.Box(kit, "Inset", 0, 0, .86f, .68f, 0x07503D, 6);
+            world.Box(kit, "Cross", 0, 0, .54f, .18f, 0xFFFFFF, 7);
+            world.Box(kit, "Cross", 0, 0, .18f, .54f, 0xFFFFFF, 7);
+            kit.gameObject.SetActive(false);
+            return kit;
+        }
+
+        void PlaceMedkits()
+        {
+            // Opposite halves, with the clear central lane as a fallback.
+            for (int i = 0; i < medkits.Length; i++)
+            {
+                int side = i == 0 ? -1 : 1;
+                Vector2 spot = new Vector2(side * 9, 0);
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    var candidate = new Vector2(side * medkitRandom.Next(5, 17), medkitRandom.Next(-10, 11));
+                    if (Layout.ClearPoint(candidate, 1.2f) != candidate) continue;
+                    spot = candidate;
+                    break;
+                }
+                medkits[i].position = spot;
+                medkits[i].gameObject.SetActive(true);
+            }
+        }
+
+        void CollectMedkit(Vector2 hero)
+        {
+            if (Health <= 0 || Health >= 100) return;
+            foreach (var kit in medkits)
+            {
+                if (!kit.gameObject.activeSelf) continue;
+                Vector2 pos = kit.position;
+                if ((hero - pos).sqrMagnitude > 1.5f * 1.5f || Layout.Blocked(hero, pos)) continue;
+                Health = Mathf.Min(100, Health + MedkitHeal);
+                kit.gameObject.SetActive(false);
+                LastMedkit = Time.time;
+                return;
+            }
+        }
+
         WeaponPickup MakePickup(WeaponKind kind)
         {
             bool shotgun = kind == WeaponKind.Shotgun;
@@ -433,6 +486,7 @@ namespace BeatBrain
         public void Reset(bool enabled)
         {
             root.gameObject.SetActive(enabled);
+            LastMedkit = float.NegativeInfinity;
             foreach (var gun in thrown) gun.Hide();
             hasGun = hasShotgun = true;
             Shotgun = false;
@@ -455,6 +509,7 @@ namespace BeatBrain
             foreach (var item in pickups) item.body.gameObject.SetActive(false);
             if (!enabled) return;
             Layout.Generate();
+            PlaceMedkits();
             Health = 100;
             DamageTaken = perfectShots = 0;
             Charges = MaxDashes;
@@ -505,6 +560,8 @@ namespace BeatBrain
                     if (Mathf.Abs(candidate.x) > limits.x || Mathf.Abs(candidate.y) > limits.y) continue;
                     if (Layout.ClearPoint(candidate, .72f) != candidate) continue;
                     float distance = float.PositiveInfinity;
+                    foreach (var kit in medkits)
+                        if (kit.gameObject.activeSelf) distance = Mathf.Min(distance, (candidate - (Vector2)kit.position).sqrMagnitude);
                     foreach (var other in pickups)
                         if (other.Visible) distance = Mathf.Min(distance, (candidate - other.Position).sqrMagnitude);
                     if (distance <= bestDistance) continue;
@@ -536,6 +593,7 @@ namespace BeatBrain
         public bool Collect(Vector2 hero)
         {
             if (!Active) return false;
+            CollectMedkit(hero);
             var item = NearestPickup(hero);
             if (item == null) return false;
             if (item.bonus > 0)
