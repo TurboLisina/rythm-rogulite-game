@@ -20,7 +20,9 @@ namespace BeatBrain
 
         Camera view;
         Rigidbody2D player;
-        Transform aim, shotgunBarrel;
+        Transform aim, shotgunBarrel, chargeFx, core;
+        readonly Transform[] motes = new Transform[8];
+        float recoilUntil;
         SpriteRenderer fist;
         float punchUntil;
         Sprite pixel;
@@ -138,6 +140,14 @@ namespace BeatBrain
             shotgunBarrel = Box(aim, "Shotgun", .61f, 0, .62f, .26f, 0xFF9235, 7);
             Box(shotgunBarrel, "Rib", .1f, 0, .8f, .22f, 0x422535, 8);
             shotgunBarrel.gameObject.SetActive(false);
+            chargeFx = new GameObject("Shotgun charge").transform;
+            chargeFx.SetParent(aim, false);
+            chargeFx.localPosition = Vector3.right * 1.04f;
+            core = Box(chargeFx, "Core", 0, 0, .1f, .1f, 0xF1DAFF, 11);
+            core.localRotation = Quaternion.Euler(0, 0, 45);
+            for (int i = 0; i < motes.Length; i++)
+                motes[i] = Box(chargeFx, "Spark", 0, 0, .13f, .05f, 0xBA85FF, 10);
+            chargeFx.gameObject.SetActive(false);
         }
 
         void BuildRange()
@@ -161,6 +171,8 @@ namespace BeatBrain
         {
             frozen = false;
             Battle.Reset(combat);
+            recoilUntil = 0;
+            DrawCharge(-1);
             shotgunBarrel.gameObject.SetActive(false);
             aim.gameObject.SetActive(true);
             fist.enabled = false;
@@ -216,7 +228,26 @@ namespace BeatBrain
             RefreshWeapon();
         }
 
-        internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false)
+        internal void DrawCharge(float progress)
+        {
+            bool active = progress >= 0 && Battle.Shotgun && !Battle.Unarmed;
+            if (chargeFx.gameObject.activeSelf != active) chargeFx.gameObject.SetActive(active);
+            float kick = Mathf.Clamp01((recoilUntil - Time.time) / .16f);
+            shotgunBarrel.localPosition = Vector3.right * (.61f - .28f * kick * kick);
+            if (!active) return;
+
+            core.localScale = Vector3.one * Mathf.Lerp(.09f, .32f, progress);
+            float radius = Mathf.Lerp(.72f, .23f, progress);
+            for (int i = 0; i < motes.Length; i++)
+            {
+                Quaternion rotation = Quaternion.Euler(0, 0, i * 45f + progress * 130f);
+                motes[i].localRotation = rotation;
+                motes[i].localPosition = rotation * Vector3.right * radius;
+            }
+        }
+
+        internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false,
+            bool charged = false)
         {
             Vector2 origin = player.transform.position;
             Vector2 dir = AimDirection(origin);
@@ -241,23 +272,27 @@ namespace BeatBrain
                 return;
             }
 
-            int pelletDamage = perfect ? 6 : damage >= 10 ? 4 : 1;
-            for (int i = -2; i <= 2; i++)
+            int pelletDamage = charged ? (perfect ? 12 : 8) : (perfect ? 6 : damage >= 10 ? 4 : 1);
+            int sideCount = charged ? 4 : 2;
+            float spacing = charged ? 4f : 7f;
+            if (charged) recoilUntil = Time.time + .16f;
+            for (int i = -sideCount; i <= sideCount; i++)
             {
-                Vector2 spread = Quaternion.Euler(0, 0, i * 7f) * (Vector3)dir;
-                Launch(origin, spread, pelletDamage, color, perfect, WeaponKind.Shotgun);
+                Vector2 spread = Quaternion.Euler(0, 0, i * spacing) * (Vector3)dir;
+                Launch(origin, spread, pelletDamage, color, perfect, WeaponKind.Shotgun, charged);
             }
         }
 
-        void Launch(Vector2 origin, Vector2 dir, int damage, Color color, bool perfect, WeaponKind weapon)
+        void Launch(Vector2 origin, Vector2 dir, int damage, Color color, bool perfect, WeaponKind weapon, bool charged = false)
         {
             ref Shot shot = ref shots[cursor];
             cursor = (cursor + 1) % shots.Length;
             shot.direction = dir;
             shot.damage = damage;
-            shot.remaining = weapon == WeaponKind.Shotgun ? 7f : float.PositiveInfinity;
+            shot.remaining = charged ? 11f : weapon == WeaponKind.Shotgun ? 7f : float.PositiveInfinity;
             // Pooled shots must reset both their sprite and hit area on every use.
             Vector2 size = weapon == WeaponKind.Shotgun ? new Vector2(.18f, .13f) : BaseShotSize;
+            if (charged) size = new Vector2(.4f, .18f);
             if (perfect) size *= perfectShotScale.For(weapon);
             shot.halfSize = size * .5f;
             shot.sprite.transform.localScale = new Vector3(size.x, size.y, 1);

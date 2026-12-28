@@ -22,7 +22,7 @@ namespace BeatBrain
         int nextNote, combo;
         InputControl heldButton;
         int holdStart = -1;
-        bool holdOffered;
+        bool holdOffered, shotgunCharge;
         internal int ReleaseSlot => heldButton == null ? -1 : holdStart + BeatMap.Slots;
 
         void ResetHold()
@@ -43,7 +43,7 @@ namespace BeatBrain
 
             holdStart = slot;
             holdOffered = false;
-            if (!arena.Battle.Shotgun || arena.Battle.Ammo < 2 ||
+            if (!arena.Battle.Shotgun || arena.Battle.Ammo < 1 ||
                 !Note(slot, out _) || !Note(slot + beat, out _)) return;
             for (int i = 1; i < beat; i++)
             {
@@ -337,6 +337,12 @@ namespace BeatBrain
 
         void LateUpdate()
         {
+            if (arena != null)
+            {
+                float charge = heldButton != null && shotgunCharge && arena.Battle.Shotgun
+                    ? Mathf.Clamp01((float)((SongTime - delay - SlotTime(holdStart)) / Period)) : -1f;
+                arena.DrawCharge(charge);
+            }
             var mouse = Mouse.current;
             if (!playing || listening || calibrating || !Application.isFocused || mouse == null)
             {
@@ -737,14 +743,22 @@ namespace BeatBrain
                 boostSlot = dash ? chosen : chosen + BoostStride;
                 boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(ArenaBattle.GodBpmDuration / step - 1e-9);
             }
-            if (!dash && !manual && !empty && !releasing && inWindow && !activate &&
-                arena.Battle.Ammo >= 2 && IsHold(chosen))
+            bool holdHead = !dash && !manual && !empty && !releasing && !activate &&
+                arena.Battle.Ammo > 0 && IsHold(chosen);
+            if (holdHead && inWindow)
+            {
                 heldButton = button;
+                shotgunCharge = arena.Battle.Shotgun;
+            }
 
-            if (!dash && (!releasing || (inWindow && arena.Battle.Ammo > 0 && Mouse.current != null)))
+            // A shotgun hold spends its shell only on a successful release.
+            bool charging = holdHead && arena.Battle.Shotgun;
+            if (!dash && !charging && (!releasing || (inWindow && arena.Battle.Ammo > 0 && Mouse.current != null)))
             {
                 if (empty && !manual) dryFire.Play();
                 if (manual || empty) arena.ThrowWeapon(perfect ? ThrowGrade.Perfect : inWindow ? ThrowGrade.Great : ThrowGrade.Miss);
+                else if (releasing && shotgunCharge && arena.Battle.Shotgun)
+                    arena.Fire(damage, color, perfect, freeShot: activate, charged: true);
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect);
             }
