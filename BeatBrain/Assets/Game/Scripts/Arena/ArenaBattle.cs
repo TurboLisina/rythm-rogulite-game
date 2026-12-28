@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BeatBrain
@@ -10,9 +11,9 @@ namespace BeatBrain
         {
             public Transform body, hpBar, face;
             public bool ranged, tank, sniper, bomber, windingUp;
-            public Transform warning, countdown, laser, friendlyBlast;
+            public Transform warning, countdown, laser, boostedMark;
             public float burstUntil;
-            public int hp, maxHp;
+            public int hp, maxHp, spawnId;
             public float Radius => tank ? .78f : .435f;
             public float attackAt;
             public Vector2 lockedAim;
@@ -51,7 +52,10 @@ namespace BeatBrain
 
         readonly Transform root = new GameObject("Battle").transform;
         // One column per beat. Repeated slots replenish kills without healing survivors.
-        const int TankSlot = 3;
+        const int TankSlot = 3, DjSlot = 10;
+        const float DjRadius = 4.5f, DjSpeed = 1.25f;
+        const int DjColor = 0x54E4FF;
+        readonly Transform aura;
         public const int WaveBeats = 16;
         const float BlastRadius = 1.85f, Fuse = .65f;
         const float ScopeRadius = 1.18f, AimTime = 1.25f;
@@ -72,7 +76,7 @@ namespace BeatBrain
         readonly Enemy[] enemies = new Enemy[14];
         readonly Bolt[] bolts = new Bolt[144];
         readonly Vector2 limits;
-        int boltIndex, beat, cycle;
+        int boltIndex, beat, cycle, nextSpawnId;
         public const int Magazine = 64;
         public const int GodBpmThreshold = 16;
         public const double GodBpmDuration = 3.0;
@@ -115,9 +119,10 @@ namespace BeatBrain
                 bool sniper = i == 7;
                 bool bomber = i == 6 || i == 9;
                 bool tank = i == TankSlot;
-                Transform body = new GameObject(sniper ? "Sniper" : bomber ? "Bomber" : tank ? "Tank" : ranged ? "Gunner" : "Hunter").transform;
+                bool dj = i == DjSlot;
+                Transform body = new GameObject(dj ? "DJ" : sniper ? "Sniper" : bomber ? "Bomber" : tank ? "Tank" : ranged ? "Gunner" : "Hunter").transform;
                 body.SetParent(root, false);
-                int color = sniper ? 0xFF59CD : bomber ? 0xADFF42 : tank ? 0x9186FF : ranged ? 0xFFA629 : 0xFF426A;
+                int color = dj ? DjColor : sniper ? 0xFF59CD : bomber ? 0xADFF42 : tank ? 0x9186FF : ranged ? 0xFFA629 : 0xFF426A;
                 var shell = arena.Box(body, "Armor", 0, 0, .76f, .76f, color, 1);
                 if (tank)
                 {
@@ -137,6 +142,14 @@ namespace BeatBrain
                     arena.Box(face, "Visor", .12f, 0, .09f, .36f, 0xFFEB88, 4);
                     for (int side = -1; side <= 1; side += 2)
                         arena.Box(face, "Gauntlet", .38f, side * .29f, .25f, .24f, color, 3);
+                }
+                else if (dj)
+                {
+                    arena.Box(body, "Headband", 0, .39f, .84f, .11f, 0xE2FBFF, 3);
+                    for (int side = -1; side <= 1; side += 2)
+                        arena.Box(body, "Headphone", side * .41f, .08f, .18f, .42f, DjColor, 4);
+                    for (int bar = -1; bar <= 1; bar++)
+                        arena.Box(body, "EQ", bar * .14f, 0, .08f, bar == 0 ? .32f : .18f, DjColor, 4);
                 }
                 else if (sniper)
                 {
@@ -170,15 +183,16 @@ namespace BeatBrain
                 arena.Box(body, "HP base", 0, .68f, .94f, .12f, 0x090916, 5);
                 enemies[i] = new Enemy {
                     body = body, face = face, ranged = ranged, tank = tank, sniper = sniper, bomber = bomber,
-                    maxHp = sniper ? 45 : bomber ? 20 : tank ? 150 : ranged ? 40 : 30,
+                    maxHp = dj ? 60 : sniper ? 45 : bomber ? 20 : tank ? 150 : ranged ? 40 : 30,
                     hpBar = arena.Box(body, "HP", 0, .68f, .88f, .065f, color, 6)
                 };
+                enemies[i].boostedMark = arena.Box(body, "Speed up", 0, .85f, .19f, .09f, DjColor, 6);
+                enemies[i].boostedMark.gameObject.SetActive(false);
                 if (sniper || bomber)
                 {
                     float radius = sniper ? ScopeRadius : BlastRadius;
                     enemies[i].warning = Ring("Danger", radius, 24, DangerRed);
                     enemies[i].countdown = Ring("Timer", radius, 16, TimerRed);
-                    if (bomber) enemies[i].friendlyBlast = Ring("Chain reaction", radius, 24, 0xADFF42);
                     if (sniper)
                     {
                         enemies[i].laser = arena.Box(root, "Scope line", 0, 0, 1, .04f, DangerRed, 0);
@@ -195,6 +209,7 @@ namespace BeatBrain
                 arena.Box(bolt, "Core", 0, 0, .17f, .17f, 0xFFF5CE, 9);
                 bolts[i].body = bolt;
             }
+            aura = Ring("DJ aura", DjRadius, 48, DjColor);
             portal = Ring("Spawn", .83f, 12, 0xFFCD67);
             danger = Ring("Slam boundary", SlamRadius, 36, DangerRed);
             pulse = Ring("Slam countdown", SlamRadius, 24, TimerRed);
@@ -253,6 +268,7 @@ namespace BeatBrain
             pendingBeat = -1;
             portal.gameObject.SetActive(false);
             HideSlam();
+            HideAura();
             foreach (var e in enemies) ClearWarning(e);
             if (!enabled) return;
             Health = 100;
@@ -455,6 +471,7 @@ namespace BeatBrain
             if (index >= 0 && enemies[index].hp == 0 && (current == 0 || pendingBeat == current))
             {
                 Enemy enemy = enemies[index];
+                enemy.spawnId = ++nextSpawnId;
                 ClearWarning(enemy);
                 enemy.body.position = current == 0 ? (Vector3)SpawnPoint(hero) : portal.position;
                 enemy.face.localScale = Vector3.one;
@@ -494,8 +511,10 @@ namespace BeatBrain
             return along < -reach ? float.PositiveInfinity : Mathf.Max(0, along - reach);
         }
 
-        public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default)
+        public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,
+            HashSet<int> hitTargets = null)
         {
+            // Return true only if this projectile must stop at the nearest target.
             Enemy nearest = null;
             foreach (var enemy in enemies)
             {
@@ -504,6 +523,11 @@ namespace BeatBrain
                     ? HitDistance(from, dir, enemy.body.position, enemy.Radius + .055f)
                     : ProjectileHit(from, dir, enemy.body.position, halfSize, enemy.Radius);
                 if (hit > distance) continue;
+                if (hitTargets != null)
+                {
+                    if (hitTargets.Add(enemy.spawnId)) DamageEnemy(enemy, damage);
+                    continue;
+                }
                 nearest = enemy;
                 distance = hit;
             }
@@ -519,7 +543,6 @@ namespace BeatBrain
             if (e.warning) e.warning.gameObject.SetActive(false);
             if (e.countdown) e.countdown.gameObject.SetActive(false);
             if (e.laser) e.laser.gameObject.SetActive(false);
-            if (e.friendlyBlast) e.friendlyBlast.gameObject.SetActive(false);
         }
 
         void DamageEnemy(Enemy e, int damage)
@@ -531,6 +554,7 @@ namespace BeatBrain
             e.body.gameObject.SetActive(false);
             ClearWarning(e);
             if (e.tank) HideSlam();
+            if (e == enemies[DjSlot]) HideAura();
             if (e.bomber) Detonate(e, true);
         }
 
@@ -541,12 +565,14 @@ namespace BeatBrain
             e.body.gameObject.SetActive(false);
             ClearWarning(e);
             Vector2 origin = e.body.position;
-            Transform blast = shotDown ? e.friendlyBlast : e.warning;
-            blast.position = origin;
-            blast.localScale = Vector3.one * .25f;
-            blast.gameObject.SetActive(true);
-            e.burstUntil = Time.time + .22f;
-            if (!shotDown) return;
+            if (!shotDown)
+            {
+                e.warning.position = origin;
+                e.warning.localScale = Vector3.one * .25f;
+                e.warning.gameObject.SetActive(true);
+                e.burstUntil = Time.time + .22f;
+                return;
+            }
             foreach (var target in enemies)
                 if (target.hp > 0 && ((Vector2)target.body.position - origin).sqrMagnitude <= BlastRadius * BlastRadius)
                     DamageEnemy(target, 45);
@@ -639,6 +665,12 @@ namespace BeatBrain
             hurtUntil = Time.time + .6f;
         }
 
+        void HideAura()
+        {
+            aura.gameObject.SetActive(false);
+            foreach (var enemy in enemies) enemy.boostedMark.gameObject.SetActive(false);
+        }
+
         void HideSlam()
         {
             danger.gameObject.SetActive(false);
@@ -680,6 +712,7 @@ namespace BeatBrain
             if (pendingBeat >= 0) portal.Rotate(0, 0, 100f * Time.deltaTime);
             float dt = Time.deltaTime;
             AdvanceThrows(dt);
+            Enemy dj = enemies[DjSlot];
             foreach (var enemy in enemies)
             {
                 if (enemy.hp == 0)
@@ -688,11 +721,7 @@ namespace BeatBrain
                     {
                         float left = (enemy.burstUntil - Time.time) / .22f;
                         if (left <= 0) ClearWarning(enemy);
-                        else
-                        {
-                            Transform blast = enemy.warning.gameObject.activeSelf ? enemy.warning : enemy.friendlyBlast;
-                            blast.localScale = Vector3.one * Mathf.Lerp(1, .25f, left);
-                        }
+                        else enemy.warning.localScale = Vector3.one * Mathf.Lerp(1, .25f, left);
                     }
                     continue;
                 }
@@ -700,18 +729,26 @@ namespace BeatBrain
                 Vector2 delta = hero - pos;
                 float distance = delta.magnitude;
                 Vector2 dir = distance > .001f ? delta / distance : Vector2.right;
-                if (enemy.tank)
-                    StepTank(enemy, ref pos, dir, distance, dt, immune);
+                bool boosted = dj.hp > 0 && enemy != dj &&
+                    (pos - (Vector2)dj.body.position).sqrMagnitude <= DjRadius * DjRadius;
+                if (enemy.boostedMark.gameObject.activeSelf != boosted)
+                    enemy.boostedMark.gameObject.SetActive(boosted);
+                // Only movement accelerates. Timers, wind-ups and projectiles stay unchanged.
+                float moveDt = boosted ? dt * DjSpeed : dt;
+                if (enemy == dj)
+                    pos += dir * Mathf.Clamp(distance - 4f, -1.65f * dt, 1.65f * dt);
+                else if (enemy.tank)
+                    StepTank(enemy, ref pos, dir, distance, moveDt, immune);
                 else if (enemy.sniper)
-                    StepSniper(enemy, ref pos, ref dir, hero, distance, dt, immune);
+                    StepSniper(enemy, ref pos, ref dir, hero, distance, moveDt, immune);
                 else if (enemy.bomber)
                 {
-                    StepBomber(enemy, ref pos, dir, distance, dt, immune);
+                    StepBomber(enemy, ref pos, dir, distance, moveDt, immune);
                     if (enemy.hp == 0) continue;
                 }
                 else if (!enemy.ranged)
                 {
-                    pos += dir * Mathf.Clamp(distance - .78f, 0, 2.45f * dt);
+                    pos += dir * Mathf.Clamp(distance - .78f, 0, 2.45f * moveDt);
                     if (distance <= .98f && Time.time >= enemy.attackAt)
                     {
                         Hurt(12, immune);
@@ -733,7 +770,7 @@ namespace BeatBrain
                     }
                 }
                 else
-                    pos += dir * Mathf.Clamp(distance - 4.7f, -2.2f * dt, 2.2f * dt);
+                    pos += dir * Mathf.Clamp(distance - 4.7f, -2.2f * moveDt, 2.2f * moveDt);
 
                 foreach (var other in enemies)
                 {
@@ -747,6 +784,13 @@ namespace BeatBrain
                 enemy.face.right = dir;
                 Vector2 bounds = enemy.tank ? limits - Vector2.one * .25f : limits;
                 enemy.body.position = Vector2.Min(bounds, Vector2.Max(-bounds, pos));
+            }
+
+            if (dj.hp > 0)
+            {
+                if (!aura.gameObject.activeSelf) aura.gameObject.SetActive(true);
+                aura.position = dj.body.position;
+                aura.Rotate(0, 0, 12f * dt);
             }
 
             foreach (var bolt in bolts)

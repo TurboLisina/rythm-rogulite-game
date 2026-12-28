@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -54,12 +55,36 @@ namespace BeatBrain
         [SerializeField] PerfectShotScales perfectShotScale = new PerfectShotScales();
         static readonly Vector2 BaseShotSize = new Vector2(.38f, .11f);
 
+        [System.Serializable]
+        sealed class PiercingSettings
+        {
+            public bool machineGun = false;
+            public bool shotgun = false;
+            public bool chargedShotgun = true;
+            public bool dualPistols = false;
+            public bool beam = false;
+
+            public bool For(WeaponKind kind, bool charged) => kind switch
+            {
+                WeaponKind.MachineGun => machineGun,
+                WeaponKind.Shotgun => charged ? chargedShotgun : shotgun,
+                WeaponKind.DualPistols => dualPistols,
+                WeaponKind.Beam => beam,
+                _ => false
+            };
+        }
+
+        [SerializeField, Tooltip("Пробиваемость по типу оружия и выстрела")]
+        PiercingSettings piercing = new PiercingSettings();
+
         struct Shot
         {
             public SpriteRenderer sprite;
             public Vector2 direction;
             public int damage;
             public float remaining;
+            public bool pierces;
+            public HashSet<int> hitTargets;
             public Vector2 halfSize;
         }
         readonly Shot[] shots = new Shot[64];
@@ -289,6 +314,13 @@ namespace BeatBrain
             cursor = (cursor + 1) % shots.Length;
             shot.direction = dir;
             shot.damage = damage;
+            // Each pellet owns its history from muzzle sweep to despawn.
+            shot.pierces = piercing.For(weapon, charged);
+            if (shot.pierces)
+            {
+                shot.hitTargets ??= new HashSet<int>();
+                shot.hitTargets.Clear();
+            }
             shot.remaining = charged ? 11f : weapon == WeaponKind.Shotgun ? 7f : float.PositiveInfinity;
             // Pooled shots must reset both their sprite and hit area on every use.
             Vector2 size = weapon == WeaponKind.Shotgun ? new Vector2(.18f, .13f) : BaseShotSize;
@@ -324,16 +356,20 @@ namespace BeatBrain
             Vector2 from = shot.sprite.transform.position;
             Vector2 end = from + shot.direction * distance;
             // Test the whole traveled segment, including the barrel at spawn.
-            if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage, shot.halfSize))
+            if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage, shot.halfSize,
+                shot.pierces ? shot.hitTargets : null))
             {
                 shot.sprite.enabled = false;
                 return;
             }
             if (!Battle.Active && hp > 0 && HitsDummy(from, shot.direction, distance, shot.halfSize))
             {
-                SetHealth(hp - shot.damage);
-                shot.sprite.enabled = false;
-                return;
+                if (!shot.pierces || shot.hitTargets.Add(0)) SetHealth(hp - shot.damage);
+                if (!shot.pierces)
+                {
+                    shot.sprite.enabled = false;
+                    return;
+                }
             }
             shot.sprite.transform.position = end;
             if (shot.remaining <= 0 || Mathf.Abs(end.x) >= HalfWidth || Mathf.Abs(end.y) >= HalfHeight)
