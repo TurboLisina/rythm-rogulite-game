@@ -572,9 +572,10 @@ namespace BeatBrain
             else
                 (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
 
-            if (!dash) arena.Fire(damage, color, perfect);
+            // The threshold shot is free. A Miss spends ammo immediately.
+            if (!paired) combo = inWindow ? combo + 1 : 0;
+            if (!dash) arena.Fire(damage, color, perfect, combo: combo);
             if (paired) return;
-            combo = inWindow ? combo + 1 : 0;
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
             deviation = (float)ms;

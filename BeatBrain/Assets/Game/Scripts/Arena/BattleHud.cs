@@ -12,17 +12,18 @@ namespace BeatBrain
         static readonly Color Pink = new Color32(255, 104, 143, 255);
         static readonly Color White = Color.white;
 
-        int perfect, great, missed, best;
+        int perfect, great, missed, best, activations;
         GUIStyle style;
 
         public void Reset()
         {
-            perfect = great = missed = best = 0;
+            perfect = great = missed = best = activations = 0;
         }
 
         public void Record(string grade, int combo)
         {
             best = Mathf.Max(best, combo);
+            if (combo == ArenaBattle.GodBpmThreshold) activations++;
             if (grade == "PERFECT") perfect++;
             else if (grade == "GREAT") great++;
             else missed++;
@@ -94,11 +95,18 @@ namespace BeatBrain
                 if (amount > 0) Fill(30 + 8 * i, y + 38, 6 * amount, 8, life);
             }
             DrawCombo(y + 62, combo);
+            bool boosted = ArenaBattle.GodBpm(combo);
+            if (combo > 0)
+            {
+                float progress = Mathf.Clamp01((float)combo / ArenaBattle.GodBpmThreshold);
+                Fill(14, y + 91, 109, 3, Panel);
+                Fill(14, y + 91, 109 * progress, 3, Gold);
+            }
             Fill(123, y + 10, 1, 38, Panel);
             bool empty = battle.Ammo == 0;
-            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : "ПУЛЕМЁТ", 12, empty ? Gold : Muted);
-            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
-                empty ? 15 : 21, battle.Ammo <= 10 ? Gold : White);
+            Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : boosted ? "БОГ BPM" : "ПУЛЕМЁТ", 12, empty || boosted ? Gold : Muted);
+            Label(138, y + 22, 118, 29, empty ? "Ближний бой" : boosted ? $"∞  ·  {battle.Ammo}" : $"{battle.Ammo} / {ArenaBattle.Magazine}",
+                empty ? 15 : 21, boosted || battle.Ammo <= 10 ? Gold : White);
 
             float right = width - 179;
             Fill(right, 14, 165, 58, Ink);
@@ -177,7 +185,8 @@ namespace BeatBrain
             Label(412, 196, 90, 29, accuracy, 17, White, TextAnchor.MiddleRight);
             Row(279, 228, "Всего оценок", total, Muted);
             Row(279, 260, "Получено урона", 100 - hp, Muted);
-            Fill(28, 306, 476, 1, Panel);
+            Row(28, 286, "Бог BPM", activations, Gold);
+            Fill(28, 316, 476, 1, Panel);
             Label(0, 317, 532, 28, "ENTER    Повторить", 17, accent, TextAnchor.MiddleCenter);
             Label(0, 348, 532, 24, "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
             GUI.matrix = saved;
