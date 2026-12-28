@@ -52,8 +52,8 @@ namespace BeatBrain
                 var battle = arena.Battle;
                 if (battle.Launcher)
                 {
-                    if (lastSpecial != battle.Primary) specialIndex = 0;
-                    lastSpecial = battle.Primary;
+                    if (lastSpecial != battle.ActiveWeapon) specialIndex = 0;
+                    lastSpecial = battle.ActiveWeapon;
                     // Count mapped events, including subdivisions, never elapsed beats or clicks.
                     if (specialIndex++ % 2 != 0) hidden[index] = slot;
                     continue;
@@ -664,17 +664,6 @@ namespace BeatBrain
             if (heldButton != null && SongTime - delay > SlotTime(ReleaseSlot) + Window)
                 FinishHold(SongTime - delay, true);
             var wheel = Mouse.current;
-            if (arena.Battle.Active && !calibrating && !listening && k != null &&
-                (k.digit1Key.wasPressedThisFrame || k.digit3Key.wasPressedThisFrame ||
-                 k.digit4Key.wasPressedThisFrame))
-            {
-                arena.Battle.SelectPrimary(k.digit4Key.wasPressedThisFrame ? PrototypeArena.WeaponKind.Grenade :
-                    k.digit3Key.wasPressedThisFrame ? PrototypeArena.WeaponKind.DualPistols : PrototypeArena.WeaponKind.MachineGun);
-                if (arena.Battle.Launcher) Notify("Гранатомёт · Perfect увеличивает радиус");
-                if (arena.Battle.Dual) Notify("Голубая ЛКМ · Оранжевая ПКМ");
-                arena.RefreshWeapon();
-                if (heldButton != null && arena.Battle.Ammo == 0) heldButton = null;
-            }
             if (!listening && !calibrating && ((k != null && k.qKey.wasPressedThisFrame) ||
                 (wheel != null && wheel.scroll.ReadValue().y != 0)))
             {

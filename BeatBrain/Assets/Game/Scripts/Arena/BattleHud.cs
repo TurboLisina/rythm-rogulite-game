@@ -115,7 +115,7 @@ namespace BeatBrain
             }
             Fill(123, y + 10, 1, 38, Panel);
             bool empty = !boosted && battle.Ammo == 0;
-            string weapon = battle.Unarmed ? "КУЛАКИ" : battle.Shotgun ? "ДРОБОВИК" : WeaponName(battle.Primary);
+            string weapon = battle.Unarmed ? "КУЛАКИ" : WeaponName(battle.ActiveWeapon.Value);
             int reserve = Mathf.Max(0, battle.Ammo - battle.Capacity);
             string status = battle.Unarmed ? "Ближний бой" : empty ? "ЛКМ  БРОСОК" :
                 battle.InfiniteAmmo ? "∞" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
@@ -125,17 +125,14 @@ namespace BeatBrain
                 empty ? 15 : reserve > 0 ? 18 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
 
             Fill(127, y + 62, 134, 29, Ink);
-            string swap = battle.Shotgun ? "Q   " + WeaponName(battle.Primary) : "Q   ДРОБОВИК";
-            Label(138, y + 62, 120, 29, battle.CanSwitch ? swap : "АВТОПОДБОР", 12, Muted);
+            string swap = battle.CanSwitch ? "Q   " + WeaponName(battle.OtherWeapon.Value) :
+                battle.Unarmed ? "СЛОТЫ ПУСТЫ" : "СЛОТ СВОБОДЕН";
+            Label(138, y + 62, 120, 29, swap, 12, Muted);
 
             if (!battle.Unarmed)
             {
                 Fill(127, y + 93, 134, 22, Ink);
                 Label(138, y + 93, 120, 22, "F   БРОСОК", 12, Muted);
-                Fill(127, y + 117, 134, 22, Ink);
-                Label(138, y + 117, 120, 22, "1 ПУЛ.   3 ПИСТ.", 12, Muted);
-                Fill(127, y + 141, 134, 22, Ink);
-                Label(138, y + 141, 120, 22, "4 ГРАНАТОМЁТ", 12, Muted);
             }
 
             float right = width - 179;

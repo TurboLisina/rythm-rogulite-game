@@ -83,10 +83,13 @@ namespace BeatBrain
         readonly System.Collections.Generic.List<ThrownGun> thrown = new System.Collections.Generic.List<ThrownGun>();
         readonly PrototypeArena world;
         public readonly ArenaLayout Layout;
-        readonly List<WeaponKind> weapons = new List<WeaponKind> { WeaponKind.MachineGun, WeaponKind.Shotgun };
-        readonly HashSet<WeaponKind> discarded = new HashSet<WeaponKind>();
-        public bool Unarmed => weapons.Count == 0;
-        public bool CanSwitch => weapons.Contains(Primary) && weapons.Contains(WeaponKind.Shotgun);
+        readonly WeaponKind?[] slots = { WeaponKind.MachineGun, null };
+        int activeSlot;
+        public WeaponKind? ActiveWeapon => slots[activeSlot];
+        public WeaponKind? OtherWeapon => slots[1 - activeSlot];
+        public bool Unarmed => !ActiveWeapon.HasValue;
+        public bool CanSwitch => ActiveWeapon.HasValue && OtherWeapon.HasValue;
+        bool Owns(WeaponKind kind) => ActiveWeapon == kind || OtherWeapon == kind;
 
         readonly Transform root = new GameObject("Battle").transform;
         // Reserve enough hunters to fill the cap even when every specialist survives.
@@ -160,19 +163,9 @@ namespace BeatBrain
         int pistolRounds = PistolSize;
         const int GrenadeSize = 12;
         int grenades = GrenadeSize;
-        public WeaponKind Primary { get; private set; } = WeaponKind.MachineGun;
-        public bool DualLoadout => Primary == WeaponKind.DualPistols;
-        public bool Launcher => !Shotgun && !Unarmed && Primary == WeaponKind.Grenade;
-        public bool Dual => DualLoadout && !Shotgun && !Unarmed;
-        public void SelectPrimary(WeaponKind kind)
-        {
-            // Keep the prototype shortcuts, but a thrown gun must first be recovered.
-            if (discarded.Contains(kind)) return;
-            if (!weapons.Contains(kind)) weapons.Add(kind);
-            Primary = kind;
-            Shotgun = false;
-        }
-        public bool Shotgun { get; private set; }
+        public bool Launcher => ActiveWeapon == WeaponKind.Grenade;
+        public bool Dual => ActiveWeapon == WeaponKind.DualPistols;
+        public bool Shotgun => ActiveWeapon == WeaponKind.Shotgun;
         public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Dual ? PistolSize : Magazine;
         public bool InfiniteAmmo { get; set; }
         public int Ammo => Unarmed ? 0 : InfiniteAmmo ? Capacity : Shotgun ? shells : Launcher ? grenades : Dual ? pistolRounds : rounds;
@@ -187,7 +180,7 @@ namespace BeatBrain
         }
         public int AmmoReward(WeaponPickup item)
         {
-            if (!weapons.Contains(item.kind)) return 0;
+            if (!Owns(item.kind)) return 0;
             if (item.bonus > 0) return item.bonus;
             return item.kind switch
             {
@@ -200,7 +193,7 @@ namespace BeatBrain
         }
         public void SwitchWeapon()
         {
-            if (CanSwitch) Shotgun = !Shotgun;
+            if (CanSwitch) activeSlot = 1 - activeSlot;
         }
         public int Charges { get; private set; }
         float hurtUntil;
@@ -487,14 +480,11 @@ namespace BeatBrain
             root.gameObject.SetActive(enabled);
             LastMedkit = float.NegativeInfinity;
             foreach (var gun in thrown) gun.Hide();
-            weapons.Clear();
-            weapons.Add(WeaponKind.MachineGun);
-            weapons.Add(WeaponKind.Shotgun);
-            discarded.Clear();
-            Shotgun = false;
+            slots[0] = WeaponKind.MachineGun;
+            slots[1] = null;
+            activeSlot = 0;
             rounds = Magazine;
             shells = Shells;
-            Primary = WeaponKind.MachineGun;
             grenades = GrenadeSize;
             foreach (var f in flights) if (f != null) f.body.gameObject.SetActive(false);
             pistolRounds = PistolSize;
@@ -536,7 +526,7 @@ namespace BeatBrain
             else if (Dual) pistolRounds--;
             else rounds--;
             if (Ammo > 0) return;
-            DropCase(hero, Shotgun ? WeaponKind.Shotgun : Primary);
+            DropCase(hero, ActiveWeapon.Value);
         }
 
         void DropCase(Vector2 hero, WeaponKind kind)
@@ -577,7 +567,7 @@ namespace BeatBrain
             float limit = 1.5f * 1.5f;
             foreach (var item in pickups)
             {
-                if (!item.Visible) continue;
+                if (!item.Visible || (CanSwitch && !Owns(item.kind))) continue;
                 float distance = (hero - item.Position).sqrMagnitude;
                 if (distance > limit || Layout.Blocked(hero, item.Position)) continue;
                 nearest = item;
@@ -593,7 +583,7 @@ namespace BeatBrain
             var item = NearestPickup(hero);
             if (item == null) return false;
             int reward = AmmoReward(item);
-            bool acquired = !weapons.Contains(item.kind);
+            bool acquired = !Owns(item.kind);
             switch (item.kind)
             {
                 case WeaponKind.MachineGun: rounds = Refill(rounds, Magazine); break;
@@ -604,10 +594,8 @@ namespace BeatBrain
             }
             if (acquired)
             {
-                discarded.Remove(item.kind);
-                weapons.Add(item.kind);
-                Shotgun = item.kind == WeaponKind.Shotgun;
-                if (!Shotgun) Primary = item.kind;
+                int freeSlot = Unarmed ? activeSlot : 1 - activeSlot;
+                slots[freeSlot] = item.kind;
             }
             item.body.gameObject.SetActive(false);
             return true;
@@ -619,7 +607,7 @@ namespace BeatBrain
         public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
         {
             if (!Active || Unarmed) return;
-            DropCase(origin, Shotgun ? WeaponKind.Shotgun : Primary);
+            DropCase(origin, ActiveWeapon.Value);
             var gun = AcquireGun(Shotgun);
             gun.age = gun.impact = 0;
             gun.origin = origin;
@@ -635,15 +623,9 @@ namespace BeatBrain
             };
             if (Build.Has(Upgrade.Heavy)) gun.damage *= 2;
             gun.body.gameObject.SetActive(true);
-            WeaponKind lost = Shotgun ? WeaponKind.Shotgun : Primary;
-            weapons.Remove(lost);
-            discarded.Add(lost);
-            if (!weapons.Contains(Primary))
-            {
-                foreach (var kind in weapons)
-                    if (kind != WeaponKind.Shotgun) { Primary = kind; break; }
-            }
-            Shotgun = lost != WeaponKind.Shotgun && weapons.Contains(WeaponKind.Shotgun);
+            slots[activeSlot] = null;
+            if (OtherWeapon.HasValue) activeSlot = 1 - activeSlot;
+            else activeSlot = 0;
         }
 
         const float ThrowSpeed = 15f;
