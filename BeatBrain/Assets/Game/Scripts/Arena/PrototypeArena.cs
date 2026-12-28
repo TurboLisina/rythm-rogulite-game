@@ -267,6 +267,7 @@ namespace BeatBrain
         {
             frozen = false;
             Battle.Reset(combat);
+            if (combat) player.position = Battle.Layout.ClearPoint(player.position, .52f);
             lastHurt = float.NegativeInfinity;
             UpdateHurtTint();
             recoilUntil = 0;
@@ -413,7 +414,9 @@ namespace BeatBrain
                     fist.transform.right = dir;
                     fist.color = color;
                     fist.enabled = true;
-                    Battle.Hit(origin, dir, 1.05f, damage);
+                    float reach = 1.05f;
+                    int obstacle = Battle.Layout.Clip(origin, dir, ref reach, out _);
+                    if (!Battle.Hit(origin, dir, reach, damage)) Battle.Layout.Damage(obstacle, damage);
                     return;
                 }
                 if (Battle.Ammo == 0) return;
@@ -486,6 +489,8 @@ namespace BeatBrain
             float wallX = dx == 0 ? float.PositiveInfinity : (HalfWidth * Mathf.Sign(dx) - from.x) / dx;
             float wallY = dy == 0 ? float.PositiveInfinity : (HalfHeight * Mathf.Sign(dy) - from.y) / dy;
             float wall = Mathf.Max(0, Mathf.Min(wallX, wallY));
+            Vector2 normal = Vector2.zero;
+            int cover = Battle.Active ? Battle.Layout.Clip(from, shot.direction, ref wall, out normal) : -1;
             bool atWall = distance >= wall;
             float leftover = distance - wall;
             if (atWall) distance = wall;
@@ -508,6 +513,12 @@ namespace BeatBrain
                 }
             }
             shot.sprite.transform.position = end;
+            if (atWall && cover >= 4)
+            {
+                Battle.Layout.Damage(cover, shot.damage);
+                shot.sprite.enabled = false;
+                return;
+            }
             if (shot.remaining <= 0 || (atWall && !shot.bounce))
             {
                 shot.sprite.enabled = false;
@@ -515,8 +526,17 @@ namespace BeatBrain
             }
             if (!atWall) return;
             shot.bounce = false;
-            if (wallX <= wallY) dx = -dx;
-            if (wallY <= wallX) dy = -dy;
+            if (cover >= 0)
+            {
+                if (normal.x != 0) dx = -dx;
+                if (normal.y != 0) dy = -dy;
+                shot.sprite.transform.position = end + normal * .002f;
+            }
+            else
+            {
+                if (wallX <= wallY) dx = -dx;
+                if (wallY <= wallX) dy = -dy;
+            }
             shot.direction = new Vector2(dx, dy);
             shot.sprite.transform.right = shot.direction;
             // Keep the original hit history and use only the remaining travel this frame.

@@ -180,7 +180,7 @@ namespace BeatBrain
                     var item = battle.Pickups[i];
                     if (!item.Visible) continue;
                     Vector2 pos = ScreenPoint(view, item.Position, scale);
-                    int reward = battle.AmmoReward(item.kind);
+                    int reward = item.bonus > 0 ? item.bonus : battle.AmmoReward(item.kind);
                     bool shotgun = item.kind == PrototypeArena.WeaponKind.Shotgun;
                     bool dual = item.kind == PrototypeArena.WeaponKind.DualPistols;
                     string name = WeaponName(item.kind);
