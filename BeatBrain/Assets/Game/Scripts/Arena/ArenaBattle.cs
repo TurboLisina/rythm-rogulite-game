@@ -10,7 +10,7 @@ namespace BeatBrain
         {
             public Transform body, hpBar, face;
             public bool ranged, tank, sniper, bomber, windingUp;
-            public Transform warning, countdown, laser;
+            public Transform warning, countdown, laser, friendlyBlast;
             public float burstUntil;
             public int hp, maxHp;
             public float Radius => tank ? .78f : .435f;
@@ -64,6 +64,8 @@ namespace BeatBrain
         };
         public int Wave => Mathf.Max(0, beat) / WaveBeats + 1;
         public int BeatsLeft => WaveBeats - Mathf.Max(0, beat) % WaveBeats;
+        const int DangerRed = 0xFF4955, TimerRed = 0xFF989E;
+        const float GunnerRate = .70f;
         const float SlamRadius = 2.1f, Windup = .8f;
         readonly Transform portal, danger, pulse;
         int pendingBeat = -1;
@@ -174,11 +176,12 @@ namespace BeatBrain
                 if (sniper || bomber)
                 {
                     float radius = sniper ? ScopeRadius : BlastRadius;
-                    enemies[i].warning = Ring("Danger", radius, 24, color);
-                    enemies[i].countdown = Ring("Timer", radius, 16, 0xFFF9BD);
+                    enemies[i].warning = Ring("Danger", radius, 24, DangerRed);
+                    enemies[i].countdown = Ring("Timer", radius, 16, TimerRed);
+                    if (bomber) enemies[i].friendlyBlast = Ring("Chain reaction", radius, 24, 0xADFF42);
                     if (sniper)
                     {
-                        enemies[i].laser = arena.Box(root, "Scope line", 0, 0, 1, .04f, color, 0);
+                        enemies[i].laser = arena.Box(root, "Scope line", 0, 0, 1, .04f, DangerRed, 0);
                         enemies[i].laser.gameObject.SetActive(false);
                     }
                 }
@@ -193,8 +196,8 @@ namespace BeatBrain
                 bolts[i].body = bolt;
             }
             portal = Ring("Spawn", .83f, 12, 0xFFCD67);
-            danger = Ring("Slam boundary", SlamRadius, 36, 0xFF565E);
-            pulse = Ring("Slam countdown", SlamRadius, 24, 0xFFAF52);
+            danger = Ring("Slam boundary", SlamRadius, 36, DangerRed);
+            pulse = Ring("Slam countdown", SlamRadius, 24, TimerRed);
             root.gameObject.SetActive(false);
         }
 
@@ -456,7 +459,7 @@ namespace BeatBrain
                 enemy.body.position = current == 0 ? (Vector3)SpawnPoint(hero) : portal.position;
                 enemy.face.localScale = Vector3.one;
                 enemy.body.gameObject.SetActive(true);
-                enemy.attackAt = Time.time + (enemy.ranged ? .98f : enemy.sniper ? 2f : 1.4f);
+                enemy.attackAt = Time.time + (enemy.ranged ? .98f / GunnerRate : enemy.sniper ? 2f : 1.4f);
                 enemy.lockedAim = Vector2.zero;
                 SetHp(enemy, enemy.maxHp);
             }
@@ -516,6 +519,7 @@ namespace BeatBrain
             if (e.warning) e.warning.gameObject.SetActive(false);
             if (e.countdown) e.countdown.gameObject.SetActive(false);
             if (e.laser) e.laser.gameObject.SetActive(false);
+            if (e.friendlyBlast) e.friendlyBlast.gameObject.SetActive(false);
         }
 
         void DamageEnemy(Enemy e, int damage)
@@ -537,15 +541,19 @@ namespace BeatBrain
             e.body.gameObject.SetActive(false);
             ClearWarning(e);
             Vector2 origin = e.body.position;
-            e.warning.position = origin;
-            e.warning.localScale = Vector3.one * .25f;
-            e.warning.gameObject.SetActive(true);
+            Transform blast = shotDown ? e.friendlyBlast : e.warning;
+            blast.position = origin;
+            blast.localScale = Vector3.one * .25f;
+            blast.gameObject.SetActive(true);
             e.burstUntil = Time.time + .22f;
             if (!shotDown) return;
             foreach (var target in enemies)
                 if (target.hp > 0 && ((Vector2)target.body.position - origin).sqrMagnitude <= BlastRadius * BlastRadius)
                     DamageEnemy(target, 45);
         }
+
+        static Vector3 CountdownScale(float progress) =>
+            Vector3.one * Mathf.Lerp(.25f, 1f, progress);
 
         void StepBomber(Enemy e, ref Vector2 pos, Vector2 dir, float distance, float dt, bool immune)
         {
@@ -565,7 +573,7 @@ namespace BeatBrain
             }
             float t = Mathf.Clamp01(1 - (e.attackAt - Time.time) / Fuse);
             e.face.localScale = Vector3.one * (1 + .35f * t);
-            e.countdown.localScale = Vector3.one * Mathf.Lerp(.25f, 1, t);
+            e.countdown.localScale = CountdownScale(t);
             if (Time.time < e.attackAt) return;
             if (distance <= BlastRadius) Hurt(18, immune);
             Detonate(e, false);
@@ -594,7 +602,7 @@ namespace BeatBrain
             e.laser.right = dir;
             e.laser.localScale = new Vector3(line.magnitude, .04f, 1);
             float left = Mathf.Clamp01((e.attackAt - Time.time) / AimTime);
-            e.countdown.localScale = Vector3.one * Mathf.Lerp(.12f, 1, left);
+            e.countdown.localScale = CountdownScale(1 - left);
             if (Time.time < e.attackAt) return;
             if ((hero - e.lockedAim).sqrMagnitude <= ScopeRadius * ScopeRadius) Hurt(28, immune);
             e.windingUp = false;
@@ -654,7 +662,7 @@ namespace BeatBrain
             }
 
             float progress = Mathf.Clamp01(1 - (tank.attackAt - Time.time) / Windup);
-            pulse.localScale = Vector3.one * Mathf.Lerp(.32f, 1f, progress);
+            pulse.localScale = CountdownScale(progress);
             tank.face.localScale = Vector3.one * (1 + .26f * progress);
             if (Time.time < tank.attackAt) return;
             if (distance <= SlamRadius) Hurt(24, immune);
@@ -680,7 +688,11 @@ namespace BeatBrain
                     {
                         float left = (enemy.burstUntil - Time.time) / .22f;
                         if (left <= 0) ClearWarning(enemy);
-                        else enemy.warning.localScale = Vector3.one * Mathf.Lerp(1, .25f, left);
+                        else
+                        {
+                            Transform blast = enemy.warning.gameObject.activeSelf ? enemy.warning : enemy.friendlyBlast;
+                            blast.localScale = Vector3.one * Mathf.Lerp(1, .25f, left);
+                        }
                     }
                     continue;
                 }
@@ -715,7 +727,7 @@ namespace BeatBrain
                     if (Time.time >= enemy.attackAt)
                     {
                         FireFan(pos, dir);
-                        enemy.attackAt = Time.time + 1.15f;
+                        enemy.attackAt = Time.time + 1.15f / GunnerRate;
                         enemy.lockedAim = Vector2.zero;
                         enemy.face.localScale = Vector3.one;
                     }
