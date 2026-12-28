@@ -163,8 +163,6 @@ namespace BeatBrain
         public WeaponKind Primary { get; private set; } = WeaponKind.MachineGun;
         public bool DualLoadout => Primary == WeaponKind.DualPistols;
         public bool Launcher => !Shotgun && !Unarmed && Primary == WeaponKind.Grenade;
-        public bool Boomerang => !Shotgun && !Unarmed && Primary == WeaponKind.Boomerang;
-        public bool Empowered { get; set; }
         public bool Dual => DualLoadout && !Shotgun && !Unarmed;
         public void SelectPrimary(WeaponKind kind)
         {
@@ -173,11 +171,11 @@ namespace BeatBrain
             Shotgun = false;
         }
         public bool Shotgun { get; private set; }
-        public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Boomerang ? 1 : Dual ? 2 * PistolSize : Magazine;
-        public bool InfiniteAmmo { get; set; } = true;
+        public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Dual ? 2 * PistolSize : Magazine;
+        public bool InfiniteAmmo { get; set; }
         public bool LeftLoaded => InfiniteAmmo || LeftAmmo > 0;
         public bool RightLoaded => InfiniteAmmo || RightAmmo > 0;
-        public int Ammo => InfiniteAmmo && !Unarmed ? Capacity : Shotgun ? shells : Launcher ? grenades : Boomerang ? 1 : Dual ? LeftAmmo + RightAmmo : rounds;
+        public int Ammo => InfiniteAmmo && !Unarmed ? Capacity : Shotgun ? shells : Launcher ? grenades : Dual ? LeftAmmo + RightAmmo : rounds;
         public bool HasPickup
         {
             get
@@ -214,7 +212,7 @@ namespace BeatBrain
             world = arena;
             limits = walls - Vector2.one * .65f;
             pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun), MakePickup(WeaponKind.DualPistols),
-                MakePickup(WeaponKind.Grenade), MakePickup(WeaponKind.Boomerang) };
+                MakePickup(WeaponKind.Grenade) };
 
             var drops = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun),
                 MakePickup(WeaponKind.DualPistols), MakePickup(WeaponKind.Grenade) };
@@ -423,7 +421,7 @@ namespace BeatBrain
         WeaponPickup MakePickup(WeaponKind kind)
         {
             bool shotgun = kind == WeaponKind.Shotgun;
-            int color = kind == WeaponKind.Grenade ? 0xFFD04B : kind == WeaponKind.Boomerang ? 0x75BFFF : shotgun ? 0xFF9235 : kind == WeaponKind.DualPistols ? 0xFF77C8 : 0x59F5D1;
+            int color = kind == WeaponKind.Grenade ? 0xFFD04B : shotgun ? 0xFF9235 : kind == WeaponKind.DualPistols ? 0xFF77C8 : 0x59F5D1;
             var pickup = new GameObject(kind + " pickup").transform;
             pickup.SetParent(root, false);
             world.Box(pickup, "Frame", 0, 0, 1.24f, .82f, color, 4);
@@ -494,7 +492,6 @@ namespace BeatBrain
             shells = Shells;
             Primary = WeaponKind.MachineGun;
             grenades = GrenadeSize;
-            Empowered = false;
             foreach (var f in flights) if (f != null) f.body.gameObject.SetActive(false);
             LeftAmmo = RightAmmo = PistolSize;
             ResetSpeaker();
@@ -619,9 +616,6 @@ namespace BeatBrain
                     break;
                 case WeaponKind.Grenade:
                     grenades = reward > 0 ? grenades + reward : (grenades == 0 ? GrenadeSize : grenades);
-                    if (Primary == item.kind) hasGun = true;
-                    break;
-                case WeaponKind.Boomerang:
                     if (Primary == item.kind) hasGun = true;
                     break;
                 case WeaponKind.DualPistols:
@@ -899,7 +893,7 @@ namespace BeatBrain
             }
 
             if (beat >= 0 && wave > beat / WaveBeats)
-                DropCase(hero, wave % 2 == 1 && Primary != WeaponKind.Boomerang ? Primary : WeaponKind.Shotgun);
+                DropCase(hero, wave % 2 == 1 ? Primary : WeaponKind.Shotgun);
             beat = current;
             PreparePortals(current + 1, hero);
         }
@@ -941,13 +935,11 @@ namespace BeatBrain
 
         sealed class Flight
         {
-            public Transform body, blade, shell, ring;
+            public Transform body, shell, ring;
             public Vector2 start, turn;
             public double launch;
             public float duration, radius;
             public int damage;
-            public bool returning;
-            public readonly HashSet<int> hits = new HashSet<int>();
         }
 
         readonly Flight[] flights = new Flight[16];
@@ -957,56 +949,34 @@ namespace BeatBrain
         {
             var f = new Flight { body = new GameObject("Special shot").transform };
             f.body.SetParent(root, false);
-            f.blade = world.MakeBlade(f.body);
             f.shell = world.Box(f.body, "Grenade", 0, 0, .45f, .29f, 0xFFD04B, 9);
             f.ring = Ring("Blast", 1, 24, 0xFFCA64);
             f.ring.SetParent(f.body, false);
             return f;
         }
 
-        public void FireSpecial(Vector2 origin, Vector2 dir, float distance, float duration,
+        public void FireGrenade(Vector2 origin, Vector2 dir, float distance,
             int damage, bool perfect, bool echo)
         {
             var f = flights[flightIndex] ??= MakeFlight();
             flightIndex = (flightIndex + 1) % flights.Length;
             f.start = origin;
             f.launch = AudioSettings.dspTime;
-            f.returning = false;
-            f.hits.Clear();
             f.body.position = origin;
             f.body.gameObject.SetActive(true);
-            f.blade.gameObject.SetActive(Boomerang);
-            f.shell.gameObject.SetActive(Launcher);
+            f.shell.gameObject.SetActive(true);
             f.ring.gameObject.SetActive(false);
-            f.radius = Launcher ? (perfect ? 3.3f : 2.2f) : 0;
-            f.damage = damage * (Launcher ? 3 : Empowered ? 2 : 1) * (echo ? 2 : 1);
-            if (Boomerang) Empowered = false;
-            float range = Launcher ? Mathf.Max(.5f, distance) : 9f;
+            f.radius = perfect ? 3.3f : 2.2f;
+            f.damage = damage * 3 * (echo ? 2 : 1);
+            float range = Mathf.Max(.5f, distance);
             if (dir.x != 0) range = Mathf.Min(range, ((limits.x + .65f) * Mathf.Sign(dir.x) - origin.x) / dir.x);
             if (dir.y != 0) range = Mathf.Min(range, ((limits.y + .65f) * Mathf.Sign(dir.y) - origin.y) / dir.y);
             range = Mathf.Max(.15f, range);
-            if (Boomerang && Layout.Clip(origin, dir, ref range, out _) >= 0) range += .001f;
             f.turn = origin + dir * range;
-            f.duration = Launcher ? range / 17f : Mathf.Max(.05f, duration);
+            f.duration = range / 17f;
         }
 
-        void SweepBlade(Flight f, Vector2 to)
-        {
-            Vector2 from = f.body.position;
-            Vector2 travel = to - from;
-            if (travel.sqrMagnitude <= .000001f) return;
-            float distance = travel.magnitude;
-            Vector2 dir = travel / distance;
-            int cover = Layout.Clip(from, dir, ref distance, out _);
-            Hit(from, dir, distance, f.damage, new Vector2(.27f, .27f), f.hits);
-            f.body.position = from + dir * Mathf.Max(0, distance - (cover >= 0 ? .003f : 0));
-            if (cover < 0) return;
-            Layout.Damage(cover, f.damage);
-            if (f.returning) f.body.gameObject.SetActive(false);
-            else f.turn = f.body.position;
-        }
-
-        public void StepFlights(Vector2 hero)
+        public void StepFlights()
         {
             foreach (var f in flights)
             {
@@ -1019,21 +989,6 @@ namespace BeatBrain
                     continue;
                 }
                 float t = Mathf.Clamp01(age / f.duration);
-                if (f.radius == 0)
-                {
-                    f.blade.localRotation = Quaternion.Euler(0, 0, age * 920);
-                    if (t >= .5f && !f.returning)
-                    {
-                        SweepBlade(f, f.turn);
-                        f.returning = true;
-                        f.hits.Clear();
-                    }
-                    SweepBlade(f, f.returning ? Vector2.Lerp(f.turn, hero, 2 * t - 1) :
-                        Vector2.Lerp(f.start, f.turn, 2 * t));
-                    if (t >= 1) f.body.gameObject.SetActive(false);
-                    continue;
-                }
-
                 Vector2 from = f.body.position;
                 Vector2 travel = Vector2.Lerp(f.start, f.turn, t) - from;
                 Vector2 dir = travel.normalized;

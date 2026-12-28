@@ -78,7 +78,6 @@ namespace BeatBrain
             WeaponKind.Shotgun => "ДРОБОВИК",
             WeaponKind.DualPistols => "ПИСТОЛЕТЫ",
             WeaponKind.Grenade => "ГРАНАТОМЁТ",
-            WeaponKind.Boomerang => "БУМЕРАНГ",
             _ => "ПУЛЕМЁТ"
         };
 
@@ -119,12 +118,11 @@ namespace BeatBrain
             string weapon = battle.Unarmed ? "КУЛАКИ" : battle.Shotgun ? "ДРОБОВИК" : WeaponName(battle.Primary);
             int reserve = Mathf.Max(0, battle.Ammo - battle.Capacity);
             string status = battle.Unarmed ? "Ближний бой" : empty ? "ЛКМ  БРОСОК" :
-                battle.Boomerang ? (battle.Empowered ? "УРОН ×2" : "ЛКМ / ПКМ") :
                 battle.InfiniteAmmo ? "∞" : battle.Dual ? $"Л {battle.LeftAmmo}  П {battle.RightAmmo}" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
             Label(138, y + 5, 116, 19, boosted ? "БОГ BPM" : weapon, 12,
                 boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
             Label(138, y + 22, 118, 29, boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : status,
-                empty || battle.Dual || battle.Boomerang ? 15 : reserve > 0 ? 18 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
+                empty || battle.Dual ? 15 : reserve > 0 ? 18 : 21, boosted ? RhythmLane.BoostBlue : battle.Ammo <= battle.Capacity / 6 ? Gold : White);
 
             Fill(127, y + 62, 134, 29, Ink);
             string swap = battle.Shotgun ? "Q   " + WeaponName(battle.Primary) : "Q   ДРОБОВИК";
@@ -137,7 +135,7 @@ namespace BeatBrain
                 Fill(127, y + 117, 134, 22, Ink);
                 Label(138, y + 117, 120, 22, "1 ПУЛ.   3 ПИСТ.", 12, Muted);
                 Fill(127, y + 141, 134, 22, Ink);
-                Label(138, y + 141, 120, 22, "4 ГРАН.   5 БУМ.", 12, Muted);
+                Label(138, y + 141, 120, 22, "4 ГРАНАТОМЁТ", 12, Muted);
             }
 
             float right = width - 179;
@@ -232,7 +230,7 @@ namespace BeatBrain
                         label.y += top + 55 < height ? 28 : -28;
                     previousLabel = label;
                     Color tint = item.kind == WeaponKind.Grenade ? Gold :
-                        item.kind == WeaponKind.Boomerang ? new Color32(117, 191, 255, 255) : shotgun ? new Color32(255, 146, 53, 255) : dual ? new Color32(255, 119, 200, 255) : Mint;
+                        shotgun ? new Color32(255, 146, 53, 255) : dual ? new Color32(255, 119, 200, 255) : Mint;
                     Fill(x, label.y, 130, 25, Ink);
                     Fill(x, label.y, 3, 25, tint);
                     Label(x, label.y, 130, 25, reward > 0 ? $"{name} +{reward}" : name, 13,

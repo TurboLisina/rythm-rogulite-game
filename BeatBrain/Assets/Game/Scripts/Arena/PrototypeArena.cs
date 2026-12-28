@@ -29,7 +29,7 @@ namespace BeatBrain
 
         Camera view;
         Rigidbody2D player;
-        Transform launcherModel, boomerangModel;
+        Transform launcherModel;
         Transform aim, shotgunBarrel, chargeFx, core, singleBarrel, pistols;
         readonly Transform[] motes = new Transform[8];
         float recoilUntil;
@@ -41,7 +41,7 @@ namespace BeatBrain
         Transform health;
         int hp;
         float respawn;
-        internal enum WeaponKind { MachineGun, Shotgun, DualPistols, Beam, Grenade, Boomerang }
+        internal enum WeaponKind { MachineGun, Shotgun, DualPistols, Beam, Grenade }
 
         [System.Serializable]
         sealed class PerfectShotScales
@@ -181,11 +181,7 @@ namespace BeatBrain
             launcherModel.SetParent(aim, false);
             Box(launcherModel, "Tube", .59f, 0, .79f, .29f, 0xE2B747, 6);
             Box(launcherModel, "Muzzle", .95f, 0, .15f, .35f, 0xFFF2B0, 7);
-            boomerangModel = new GameObject("Boomerang").transform;
-            boomerangModel.SetParent(aim, false);
-            MakeBlade(boomerangModel).localPosition = Vector3.right * .63f;
             launcherModel.gameObject.SetActive(false);
-            boomerangModel.gameObject.SetActive(false);
             singleBarrel = new GameObject("Long gun").transform;
             singleBarrel.SetParent(aim, false);
             pistols = new GameObject("Dual pistols").transform;
@@ -278,7 +274,6 @@ namespace BeatBrain
             pistols.gameObject.SetActive(false);
             singleBarrel.gameObject.SetActive(true);
             launcherModel.gameObject.SetActive(false);
-            boomerangModel.gameObject.SetActive(false);
             fist.enabled = false;
             punchUntil = 0;
             dummy.SetActive(!combat);
@@ -317,21 +312,10 @@ namespace BeatBrain
             RefreshWeapon();
         }
 
-        internal Transform MakeBlade(Transform parent)
-        {
-            var blade = new GameObject("Blade").transform;
-            blade.SetParent(parent, false);
-            for (int side = -1; side <= 1; side += 2)
-                Box(blade, "Wing", 0, side * .17f, .5f, .13f, side > 0 ? 0x57DBFF : 0xFFAB54, 9)
-                    .localRotation = Quaternion.Euler(0, 0, -side * 45);
-            return blade;
-        }
-
         internal void RefreshWeapon()
         {
-            singleBarrel.gameObject.SetActive(!Battle.Dual && !Battle.Launcher && !Battle.Boomerang);
+            singleBarrel.gameObject.SetActive(!Battle.Dual && !Battle.Launcher);
             launcherModel.gameObject.SetActive(Battle.Launcher);
-            boomerangModel.gameObject.SetActive(Battle.Boomerang);
             pistols.gameObject.SetActive(Battle.Dual);
             shotgunBarrel.gameObject.SetActive(Battle.Shotgun);
             aim.gameObject.SetActive(!Battle.Unarmed);
@@ -371,7 +355,7 @@ namespace BeatBrain
         }
 
         internal void Fire(int damage, Color color, bool perfect = false, bool freeShot = false,
-            bool charged = false, NoteInput input = NoteInput.Any, float flightTime = .5f)
+            bool charged = false, NoteInput input = NoteInput.Any)
         {
             Vector2 origin = player.transform.position;
             Vector2 dir = AimDirection(origin);
@@ -383,12 +367,12 @@ namespace BeatBrain
                 Launch(muzzle, direction, power, color, perfect, kind, charged);
                 if (echo) Launch(muzzle, direction, power, color, perfect, kind, charged);
             }
-            if (Battle.Active && (Battle.Launcher || Battle.Boomerang))
+            if (Battle.Active && Battle.Launcher)
             {
                 if (!freeShot && Battle.Ammo == 0) return;
-                if (Battle.Launcher && !freeShot && !save) Battle.SpendRound(origin);
+                if (!freeShot && !save) Battle.SpendRound(origin);
                 Vector2 targetPoint = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
-                Battle.FireSpecial(origin, dir, Vector2.Distance(origin, targetPoint), flightTime,
+                Battle.FireGrenade(origin, dir, Vector2.Distance(origin, targetPoint),
                     damage, perfect, echo);
                 return;
             }
@@ -547,7 +531,7 @@ namespace BeatBrain
         void Update()
         {
             if (fist.enabled && Time.time >= punchUntil) fist.enabled = false;
-            if (Battle.Active) Battle.StepFlights(player.position);
+            if (Battle.Active) Battle.StepFlights();
             if (!frozen && Battle.Collect(player.position)) RefreshWeapon();
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
