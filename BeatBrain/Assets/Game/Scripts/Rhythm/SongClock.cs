@@ -661,11 +661,17 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
+                Rect result = usingReticle
+                    ? RhythmLane.DrawReticle(this, now, aimPoint, compactLane)
+                    : default;
+                Vector3 head = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
+                if (head.z > 0)
+                    RhythmLane.DrawOverhead(this, now, new Vector2(head.x, Screen.height - head.y),
+                        compactLane, usingReticle, aimPoint, result);
                 if (usingReticle)
                 {
-                    Rect result = RhythmLane.DrawReticle(this, now, aimPoint, compactLane);
                     if (!track && !arena.Battle.Active && !debug && now < BeatTime(4) && timing == null)
-                        GUI.Box(result, "Click when tips reach dot");
+                        GUI.Box(result, "Click when arrows align");
                     else
                         DrawTiming(now, result);
                     hidePanel = aimPoint.x < 550 && aimPoint.y < 320;

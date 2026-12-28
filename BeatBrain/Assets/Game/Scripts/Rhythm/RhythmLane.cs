@@ -33,17 +33,49 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        public static Rect DrawReticle(SongClock clock, double now, Vector2 center, bool compact)
+        const float Speed = 320f;
+        static double Preview(bool compact) => compact ? .24 : .36;
+        static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
+
+        public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
+            bool aiming, Vector2 aim, Rect feedback)
+        {
+            float scale = Scale;
+            float half = Mathf.Min(Screen.width / 2f, (17 + Speed * (float)Preview(compact)) * scale);
+            float margin = 16 * scale;
+            point.x = Mathf.Clamp(point.x, half, Screen.width - half);
+            point.y = Mathf.Clamp(point.y, margin, Screen.height - margin);
+            if (aiming)
+            {
+                var bounds = new Rect(point.x - half, point.y - margin, half * 2, margin * 2);
+                var cursor = new Rect(aim.x - half, aim.y - margin, half * 2, margin * 2);
+                if (bounds.Overlaps(cursor) || bounds.Overlaps(feedback))
+                {
+                    float above = Mathf.Min(cursor.yMin, feedback.yMin) - margin - 4;
+                    point.y = above >= margin ? above : Mathf.Max(cursor.yMax, feedback.yMax) + margin + 4;
+                }
+            }
+            DrawReticle(clock, now, point, compact, true);
+        }
+
+        public static Rect DrawReticle(SongClock clock, double now, Vector2 center, bool compact, bool overhead = false)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
+            float scale = Scale;
             float radius = 12 * scale;
-            DrawArc(center, radius, true);
-            DrawArc(center, radius, false);
+            if (!overhead)
+            {
+                DrawArc(center, radius, true);
+                DrawArc(center, radius, false);
+            }
+            float target = 6 * scale;
+            Chevron(center, -target, scale, Rail, true);
+            Chevron(center, target, scale, Rail, true);
+            Color dotColor = Color.white;
 
             // Both halves share one chart event. Shortening the lane keeps the same velocity.
-            double preview = compact ? .54 : .84;
+            double preview = Preview(compact);
             int first = Math.Max(0, clock.SlotAt(now - SongClock.PerfectWindow));
             bool nearest = true;
             for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
@@ -52,18 +84,19 @@ namespace BeatBrain
                 double left = time - now;
                 if (left < -SongClock.PerfectWindow - 1e-9) continue;
 
-                float distance = (5 + 224 * (float)Math.Max(0, left)) * scale;
+                float distance = target + Speed * (float)Math.Max(0, left) * scale;
                 Color note = NoteColor(clock, slot);
-                note.a = Mathf.SmoothStep(0, 1, (float)((preview - left) / .08))
+                note.a = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04))
                     * (nearest ? 1f : .58f);
+                if (nearest && left <= SongClock.PerfectWindow) dotColor = note;
                 Chevron(center, -distance, scale, note);
                 Chevron(center, distance, scale, note);
                 nearest = false;
             }
 
-            float dot = Mathf.Max(1.4f, 1.8f * scale);
+            float dot = Mathf.Max(1.4f, (dotColor == Color.white ? 1.8f : 3f) * scale);
             Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
-            Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), Color.white, 0);
+            Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), dotColor, 0);
             GUI.color = previous;
 
             float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(200 * scale, 178, 300));
@@ -85,7 +118,7 @@ namespace BeatBrain
             GUI.EndGroup();
         }
 
-        static void Chevron(Vector2 center, float offset, float scale, Color note)
+        static void Chevron(Vector2 center, float offset, float scale, Color note, bool marker = false)
         {
             Vector2 tip = new Vector2(center.x + offset, center.y);
             Matrix4x4 saved = GUI.matrix;
@@ -93,7 +126,7 @@ namespace BeatBrain
             float angle = offset < 0 ? 135 : 45;
             for (int layer = 0; layer < 2; layer++)
             {
-                float width = (layer == 0 ? 5.5f : 3.2f) * scale;
+                float width = (layer == 0 ? 5.5f : marker ? 1.6f : 3.2f) * scale;
                 var arm = new Rect(tip.x - width / 2, tip.y - width / 2, 8 * scale + width, width);
                 for (int side = -1; side <= 1; side += 2)
                 {
