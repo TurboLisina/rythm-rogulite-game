@@ -1038,7 +1038,7 @@ namespace BeatBrain
                 Vector3 head = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
                 if (head.z > 0)
                     RhythmLane.DrawOverhead(this, now, new Vector2(head.x, Screen.height - head.y),
-                        compactLane, usingReticle, aimPoint, boostLeft);
+                        compactLane, usingReticle, aimPoint, boostLeft, arena.OverheadHP);
                 hidePanel = usingReticle && aimPoint.x < 550 && aimPoint.y < 320;
             }
             if (!debug || hidePanel || listening) return;

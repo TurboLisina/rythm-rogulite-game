@@ -42,20 +42,21 @@ namespace BeatBrain
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
         public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
-            bool aiming, Vector2 aim, double boostLeft)
+            bool aiming, Vector2 aim, double boostLeft, int hp)
         {
             float scale = Scale;
             float half = Mathf.Min(Screen.width / 2f, (45 + Speed * (float)Preview(compact)) * scale);
             float margin = 16 * scale;
+            float extra = hp >= 0 ? 11 * scale : 0;
             point.x = Mathf.Clamp(point.x, half, Screen.width - half);
-            point.y = Mathf.Clamp(point.y, margin, Screen.height - margin);
+            point.y = Mathf.Clamp(point.y, margin, Screen.height - margin - extra);
             if (aiming)
             {
-                var bounds = new Rect(point.x - half, point.y - margin, half * 2, margin * 2);
+                var bounds = new Rect(point.x - half, point.y - margin, half * 2, margin * 2 + extra);
                 var cursor = new Rect(aim.x - half, aim.y - margin, half * 2, margin * 2);
                 if (bounds.Overlaps(cursor))
                 {
-                    float above = cursor.yMin - margin - 4;
+                    float above = cursor.yMin - margin - extra - 4;
                     point.y = above >= margin ? above : cursor.yMax + margin + 4;
                 }
             }
@@ -67,6 +68,18 @@ namespace BeatBrain
             Pill(panel, boostLeft > 0 ? BoostBlue : new Color32(194, 216, 248, 175), 0);
             Pill(new Rect(panel.x + rim, panel.y + rim, panel.width - 2 * rim, panel.height - 2 * rim),
                 new Color32(4, 7, 16, 255), 0);
+            if (hp >= 0)
+            {
+                float width = 84 * scale;
+                float x = point.x - width * .5f;
+                float y = panel.yMax + 3 * scale;
+                Pill(new Rect(x - rim, y, width + 2 * rim, 8 * scale), Ink, 0);
+                var track = new Rect(x, y + rim, width, 8 * scale - 2 * rim);
+                Pill(track, new Color32(66, 39, 54, 255), 0);
+                track.width *= Mathf.Clamp01(hp / 100f);
+                if (hp > 0) Pill(track, hp < 25 ? new Color32(255, 73, 84, 255)
+                    : new Color32(95, 247, 215, 255), 0);
+            }
             GUI.color = previous;
             DrawReticle(clock, now, point, compact, boostLeft, true);
         }

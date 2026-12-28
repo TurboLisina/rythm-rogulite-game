@@ -17,6 +17,13 @@ namespace BeatBrain
         float dashRemaining, safeUntil;
         Vector2 dashOrigin;
         SpriteRenderer streak;
+        SpriteRenderer[] bodyParts;
+        Color[] baseColors;
+        AudioSource hurtSound;
+        float lastHurt = float.NegativeInfinity;
+        bool tinted;
+        internal int OverheadHP => Battle.Active && (Battle.Health < 25 || Time.time - lastHurt < 1.5f)
+            ? Battle.Health : -1;
         internal bool Invulnerable => Time.time < safeUntil;
 
         Camera view;
@@ -106,6 +113,10 @@ namespace BeatBrain
 
             BuildRoom();
             BuildPlayer();
+            hurtSound = gameObject.AddComponent<AudioSource>();
+            hurtSound.playOnAwake = false;
+            hurtSound.spatialBlend = 0;
+            hurtSound.clip = CreateHurtSound(AudioSettings.outputSampleRate);
             BuildRange();
             Battle = new ArenaBattle(this, new Vector2(HalfWidth, HalfHeight));
             gameObject.AddComponent<SongClock>().Bind(view, player.transform, this);
@@ -158,6 +169,9 @@ namespace BeatBrain
                 Box(body, "Headphone", side * .31f, .09f, .13f, .28f, 0xFF488E, 4);
                 Box(body, "Boot", side * .17f, -.37f, .2f, .15f, 0x886AFF, 1);
             }
+            // Capture only the body, before attaching the weapon and combat effects.
+            bodyParts = body.GetComponentsInChildren<SpriteRenderer>();
+            baseColors = System.Array.ConvertAll(bodyParts, part => part.color);
             aim = new GameObject("Aim").transform;
             aim.SetParent(body, false);
             fist = Box(body, "Fist", 0, 0, .30f, .30f, 0x6BFFE8, 6).GetComponent<SpriteRenderer>();
@@ -213,10 +227,48 @@ namespace BeatBrain
             }
         }
 
+        static AudioClip CreateHurtSound(int rate)
+        {
+            var samples = new float[rate * 16 / 100];
+            var random = new System.Random(42);
+            float low = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = i / (float)rate;
+                low += Mathf.Min(1f, 4500f / rate) * ((float)random.NextDouble() * 2 - 1 - low);
+                float phase = 2 * Mathf.PI * (92 * t + 2.4f * (1 - Mathf.Exp(-45 * t)));
+                float envelope = Mathf.Min(1, t * 600) * Mathf.Clamp01((.16f - t) * 80);
+                samples[i] = envelope * (.40f * Mathf.Sin(phase) * Mathf.Exp(-28 * t)
+                    + .45f * low * Mathf.Exp(-55 * t));
+            }
+            var clip = AudioClip.Create("Player hurt", samples.Length, 1, rate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        internal void OnPlayerHurt()
+        {
+            lastHurt = Time.time;
+            tinted = true;
+            hurtSound.Play();
+        }
+
+        void UpdateHurtTint()
+        {
+            if (!tinted) return;
+            float amount = 1 - Mathf.SmoothStep(0, 1, (Time.time - lastHurt - .15f) / .12f);
+            Color red = new Color32(255, 40, 48, 255);
+            for (int i = 0; i < bodyParts.Length; i++)
+                bodyParts[i].color = Color.Lerp(baseColors[i], red, .82f * amount);
+            tinted = amount > 0;
+        }
+
         internal void ResetCombat(bool combat = false)
         {
             frozen = false;
             Battle.Reset(combat);
+            lastHurt = float.NegativeInfinity;
+            UpdateHurtTint();
             recoilUntil = 0;
             DrawCharge(-1);
             shotgunBarrel.gameObject.SetActive(false);
@@ -532,6 +584,7 @@ namespace BeatBrain
 
         void LateUpdate()
         {
+            UpdateHurtTint();
             Vector3 position = player.transform.position;
             DrawDashTrail(position);
             float limitX = Mathf.Max(0, HalfWidth + 1 - view.orthographicSize * view.aspect);
@@ -563,6 +616,7 @@ namespace BeatBrain
         void OnDestroy()
         {
             Battle?.Dispose();
+            if (hurtSound && hurtSound.clip) Destroy(hurtSound.clip);
             if (dummy) Destroy(dummy);
             foreach (var shot in shots)
                 if (shot.sprite) Destroy(shot.sprite.gameObject);

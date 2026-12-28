@@ -1029,10 +1029,11 @@ namespace BeatBrain
 
         void Hurt(int damage, bool immune)
         {
-            if (immune || Time.time < hurtUntil) return;
+            if (immune || Time.time < hurtUntil || Health <= 0 || damage <= 0) return;
             DamageTaken += Mathf.Min(Health, damage);
             Health = Mathf.Max(0, Health - damage);
             hurtUntil = Time.time + .6f;
+            world.OnPlayerHurt();
         }
 
         void HideAura()
