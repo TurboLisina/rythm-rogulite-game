@@ -118,7 +118,7 @@ namespace BeatBrain
         double boostUntil = double.NegativeInfinity;
         const int BoostStride = BeatMap.Slots / 2;
         int boostSlot, boostEndSlot;
-        int lastDash, lastShot;
+        int lastShot;
         AudioSource dryFire;
         PrototypeArena arena;
         float deviation;
@@ -373,7 +373,7 @@ namespace BeatBrain
             endSlot = end;
             endTime = track ? Math.Min(song.clip.length, SlotTime(end)) : double.PositiveInfinity;
             combo = 0;
-            lastDash = lastShot = -1;
+            lastShot = -1;
             battleStart = first / BeatMap.Slots;
             if (!track || preview) arena.Battle.Build.Owned.Clear();
             arena.ResetCombat(track && !preview);
@@ -400,7 +400,6 @@ namespace BeatBrain
                 taps = new InputAction("Taps", InputActionType.PassThrough);
                 taps.AddBinding("<Mouse>/leftButton");
                 taps.AddBinding("<Mouse>/rightButton");
-                taps.AddBinding("<Keyboard>/space");
                 taps.AddBinding("<Keyboard>/f");
                 taps.performed += OnTap;
             }
@@ -467,8 +466,7 @@ namespace BeatBrain
             bool down = context.ReadValueAsButton();
             if (!down && (heldButton == null || context.control != heldButton)) return;
             bool manual = context.control.device is Keyboard keys && context.control == keys.fKey;
-            bool dash = !manual && context.control.device is Keyboard;
-            if ((manual || dash) && calibrating) return;
+            if (manual && calibrating) return;
             if (manual && (!arena.Battle.Active || arena.Battle.Unarmed || Mouse.current == null)) return;
             // Convert the input event timestamp to the scheduled song timeline.
             double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
@@ -481,7 +479,6 @@ namespace BeatBrain
                     FinishHold(pressed - delay);
                     return;
                 }
-                if (dash) { DashWithoutGrade(pressed - delay); return; }
                 if (!manual) return;
                 heldButton = null;
             }
@@ -498,7 +495,6 @@ namespace BeatBrain
             if (track && (pressed - delay >= endTime + Window || pressed - delay < SlotTime(firstSlot) - Window)) return;
             if (pressed - delay < boostUntil)
             {
-                if (dash) DashWithoutGrade(pressed - delay);
                 if (manual)
                 {
                     // Replace one automatic attack instead of stacking extra damage.
@@ -510,8 +506,8 @@ namespace BeatBrain
                 }
                 return;
             }
-            bool empty = !dash && arena.Battle.Active && !arena.Battle.Unarmed && arena.Battle.Ammo == 0;
-            ShowTiming(pressed - delay, dash, empty, manual, context.control);
+            bool empty = arena.Battle.Active && !arena.Battle.Unarmed && arena.Battle.Ammo == 0;
+            ShowTiming(pressed - delay, empty, manual, context.control);
         }
 
         void Notify(string message)
@@ -677,6 +673,12 @@ namespace BeatBrain
                 }
             }
             if (!playing) return;
+            if (!listening && !calibrating)
+            {
+                arena.Battle.RecoverDash();
+                if (k != null && k.spaceKey.wasPressedThisFrame && arena.Battle.TryDash())
+                    arena.Dash();
+            }
             if (heldButton != null && SongTime - delay > SlotTime(ReleaseSlot) + Window)
                 FinishHold(SongTime - delay, true);
             var wheel = Mouse.current;
@@ -781,16 +783,6 @@ namespace BeatBrain
 
         internal bool Played(int slot) => slot < nextNote;
 
-        void DashWithoutGrade(double now)
-        {
-            int beat = (int)Math.Round((now - GridOffset) / Period);
-            int slot = beat * BeatMap.Slots;
-            if (slot <= lastDash || !RawNote(slot, out double time) || Math.Abs(time - now) > Window) return;
-            if (!arena.Battle.TryDash(beat - battleStart)) return;
-            lastDash = slot;
-            arena.Dash();
-        }
-
         void UpdateBoost(double now)
         {
             // Use the calibrated music grid even in rests. Never bank released shots.
@@ -813,21 +805,12 @@ namespace BeatBrain
             int end = ReleaseSlot;
             heldButton = null;
             if (expired) now = Math.Max(now, SlotTime(end) + Window + .001);
-            ShowTiming(now, false, false, false, null, end);
+            ShowTiming(now, false, false, null, end);
         }
 
-        void ShowTiming(double now, bool dash, bool empty, bool manual, InputControl button, int release = -1)
+        void ShowTiming(double now, bool empty, bool manual, InputControl button, int release = -1)
         {
             PlanThrough(SlotAt(now + RhythmLane.Preview(compactLane)));
-            if (dash)
-            {
-                int beatSlot = (int)Math.Round((now - GridOffset) / Period) * BeatMap.Slots;
-                if (beatSlot >= 0 && hidden[beatSlot % inputs.Length] == beatSlot)
-                {
-                    DashWithoutGrade(now);
-                    return;
-                }
-            }
             int center = Math.Max(0, SlotAt(now));
             double nearest = double.PositiveInfinity;
             int chosen = -1;
@@ -860,47 +843,34 @@ namespace BeatBrain
             if (!releasing && IsHold(chosen - BeatMap.Slots))
             {
                 // A tail is never a separate attack, even if the head was skipped.
-                if (dash) DashWithoutGrade(now);
                 if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
                 return;
             }
-            if (dash && chosen % BeatMap.Slots != 0) return;
             double ms = (now - nearest) * 1000;
-            if (!dash && !manual && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
+            if (!manual && !track && now >= -Period * .5) RecordTrial(chosen, Math.Round(ms, 6));
             double error = Math.Round(Math.Abs(ms), 6);
             bool failed = false;
             bool inWindow = error <= Window * 1000;
-            bool paired = Played(chosen);
             NoteInput input = InputFor(chosen);
             int source = catchFrom[chosen % inputs.Length];
-            bool catching = source >= 0 && !manual && !empty && !dash && !releasing;
+            bool catching = source >= 0 && !manual && !empty && !releasing;
             if (catching && source != launchedSlot) return;
-            if (dash)
+            // Both mouse buttons share one attempt per note, including a Miss.
+            if (chosen <= lastShot || Played(chosen))
             {
-                if (!inWindow || chosen <= lastDash || (paired && chosen != lastShot)) return;
-                if (!arena.Battle.TryDash(chosen / BeatMap.Slots - battleStart)) return;
-                lastDash = chosen;
-                arena.Dash();
+                if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
+                return;
             }
-            else
+            if (!manual && !empty && !releasing && input != NoteInput.Any)
             {
-                // Both mouse buttons share one attempt per note, including a Miss.
-                if (chosen <= lastShot || (paired && (!inWindow || chosen != lastDash)))
-                {
-                    if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
-                    return;
-                }
-                if (!manual && !empty && !releasing && input != NoteInput.Any)
-                {
-                    bool left = button == Mouse.current?.leftButton;
-                    failed = (input == NoteInput.Left) != left;
-                }
-                if (failed) inWindow = false;
-                if (input == NoteInput.Any && arena.Battle.Dual)
-                    input = button == Mouse.current?.rightButton ? NoteInput.Right : NoteInput.Left;
-                lastShot = chosen;
+                bool left = button == Mouse.current?.leftButton;
+                failed = (input == NoteInput.Left) != left;
             }
-            if (!paired) nextNote = chosen + 1;
+            if (failed) inWindow = false;
+            if (input == NoteInput.Any && arena.Battle.Dual)
+                input = button == Mouse.current?.rightButton ? NoteInput.Right : NoteInput.Left;
+            lastShot = chosen;
+            nextNote = chosen + 1;
 
             string grade;
             Color color;
@@ -913,18 +883,18 @@ namespace BeatBrain
             else
                 (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
 
-            if (!paired) combo = inWindow ? combo + 1 : 0;
-            bool activate = arena.Battle.Active && !paired && combo > 0 &&
+            combo = inWindow ? combo + 1 : 0;
+            bool activate = arena.Battle.Active && combo > 0 &&
                 combo % ArenaBattle.GodBpmThreshold == 0;
             if (activate)
             {
                 boostUntil = now + BoostDuration;
                 // Anchor the half-beat cadence to the triggering note, including offbeats.
                 double step = Period * BoostStride / BeatMap.Slots;
-                boostSlot = dash || catching ? chosen : chosen + BoostStride;
+                boostSlot = catching ? chosen : chosen + BoostStride;
                 boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(BoostDuration / step - 1e-9);
             }
-            bool holdHead = !dash && !manual && !empty && !releasing && !activate &&
+            bool holdHead = !manual && !empty && !releasing && !activate &&
                 arena.Battle.Ammo > 0 && IsHold(chosen);
             if (holdHead && inWindow)
             {
@@ -934,7 +904,7 @@ namespace BeatBrain
 
             // A shotgun hold spends its shell only on a successful release.
             bool charging = holdHead && arena.Battle.Shotgun;
-            if (!dash && !failed && !charging && (!releasing || (inWindow && arena.Battle.Ammo > 0 && Mouse.current != null)))
+            if (!failed && !charging && (!releasing || (inWindow && arena.Battle.Ammo > 0 && Mouse.current != null)))
             {
                 if (empty && !manual) dryFire.Play();
                 if (manual || empty) arena.ThrowWeapon(perfect ? ThrowGrade.Perfect : inWindow ? ThrowGrade.Great : ThrowGrade.Miss);
@@ -953,7 +923,6 @@ namespace BeatBrain
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect, input: input);
             }
-            if (paired) return;
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
             deviation = (float)ms;

@@ -134,8 +134,8 @@ namespace BeatBrain
                 Health = Mathf.Min(100, Health + 1);
             return Build.Has(Upgrade.Echo) && perfectShots % 5 == 0;
         }
-        public int MaxDashes => Build.Has(Upgrade.Dash) ? 3 : 2;
-        const int RecoveryBeats = 4;
+        public int MaxDashes => Build.Has(Upgrade.Dash) ? 2 : 1;
+        const double DashCooldown = 9.0;
         internal sealed class WeaponPickup
         {
             public WeaponKind kind;
@@ -152,7 +152,7 @@ namespace BeatBrain
         public IReadOnlyList<WeaponPickup> Pickups => pickups;
         readonly Texture2D auraTexture;
         readonly Sprite auraSprite;
-        int rechargeAt;
+        double rechargeAt;
         const int Shells = 12;
         const int PistolSize = 24;
         int rounds = Magazine, shells = Shells;
@@ -507,13 +507,13 @@ namespace BeatBrain
             HideAura();
             foreach (var e in enemies) ClearWarning(e);
             foreach (var item in pickups) item.body.gameObject.SetActive(false);
+            Charges = MaxDashes;
+            rechargeAt = 0;
             if (!enabled) return;
             Layout.Generate();
             PlaceMedkits();
             Health = 100;
             DamageTaken = perfectShots = 0;
-            Charges = MaxDashes;
-            rechargeAt = 0;
             Kills = boltIndex = cycle = 0;
             beat = -1;
             hurtUntil = 0;
@@ -761,22 +761,20 @@ namespace BeatBrain
             }
         }
 
-        void Recover(int currentBeat)
+        public void RecoverDash()
         {
-            while (Charges < MaxDashes && currentBeat >= rechargeAt)
+            while (Charges < MaxDashes && Time.timeAsDouble >= rechargeAt)
             {
                 Charges++;
-                rechargeAt += RecoveryBeats;
+                rechargeAt += DashCooldown;
             }
         }
 
-        public bool TryDash(int noteBeat)
+        public bool TryDash()
         {
-            if (!Active) return true;
-            // An early tap counts on its intended beat, including the recharge beat.
-            Recover(noteBeat);
             if (Charges == 0) return false;
-            if (Charges == MaxDashes) rechargeAt = noteBeat + RecoveryBeats;
+            // Spending the bonus charge must not restart the first charge's timer.
+            if (Charges == MaxDashes) rechargeAt = Time.timeAsDouble + DashCooldown;
             Charges--;
             return true;
         }
@@ -1284,7 +1282,6 @@ namespace BeatBrain
             if (songBeat < 0) return;
             int currentBeat = (int)songBeat;
             SpeakerEntrance(currentBeat, totalBeats, hero, trackSeconds, period, endTime);
-            Recover(currentBeat);
             while (currentBeat > beat) AdvanceWave(beat + 1, hero);
             for (int i = 0; i < pendingCount; i++) portals[i].Rotate(0, 0, 100f * Time.deltaTime);
             float dt = Time.deltaTime;
