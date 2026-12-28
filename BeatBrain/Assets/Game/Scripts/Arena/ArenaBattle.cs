@@ -19,6 +19,18 @@ namespace BeatBrain
             public Vector2 velocity;
         }
 
+        sealed class ThrownGun
+        {
+            public Transform body;
+            public Vector2 direction;
+            public int damage;
+        }
+
+        readonly ThrownGun[] thrown = new ThrownGun[2];
+        bool hasGun = true, hasShotgun = true;
+        public bool Unarmed => !hasGun && !hasShotgun;
+        public bool CanSwitch => hasGun && hasShotgun;
+
         readonly Transform root = new GameObject("Battle").transform;
         readonly Enemy[] enemies = new Enemy[3];
         readonly Bolt[] bolts = new Bolt[10];
@@ -37,7 +49,10 @@ namespace BeatBrain
         public int Capacity => Shotgun ? Shells : Magazine;
         public int Ammo => Shotgun ? shells : rounds;
         public bool HasPickup => rounds == 0 || shells == 0;
-        public void SwitchWeapon() => Shotgun = !Shotgun;
+        public void SwitchWeapon()
+        {
+            if (CanSwitch) Shotgun = !Shotgun;
+        }
         public int Charges { get; private set; }
         public Vector2 PickupPosition => pickup.position;
         float hurtUntil;
@@ -95,6 +110,19 @@ namespace BeatBrain
                 arena.Box(bolt, "Core", 0, 0, .17f, .17f, 0xFFF5CE, 9);
                 bolts[i].body = bolt;
             }
+            for (int i = 0; i < thrown.Length; i++)
+            {
+                var body = new GameObject("Thrown weapon").transform;
+                body.SetParent(root, false);
+                int tint = i == 0 ? 0x32F9EB : 0xFF9235;
+                arena.Box(body, "Grip", -.18f, -.18f, .15f, .31f, 0x161129, 8);
+                arena.Box(body, "Grip inset", -.18f, -.2f, .08f, .2f, tint, 9);
+                arena.Box(body, "Receiver", -.13f, 0, .56f, .24f, tint, 9);
+                arena.Box(body, "Barrel", .26f, 0, .42f, i == 0 ? .12f : .2f, 0xD4FFFD, 8);
+                arena.Box(body, "Muzzle", .47f, 0, .1f, .22f, tint, 9);
+                body.gameObject.SetActive(false);
+                thrown[i] = new ThrownGun { body = body };
+            }
             root.gameObject.SetActive(false);
         }
 
@@ -103,6 +131,8 @@ namespace BeatBrain
         public void Reset(bool enabled)
         {
             root.gameObject.SetActive(enabled);
+            foreach (var gun in thrown) gun.body.gameObject.SetActive(false);
+            hasGun = hasShotgun = true;
             Shotgun = false;
             rounds = Magazine;
             shells = Shells;
@@ -140,9 +170,43 @@ namespace BeatBrain
         public void Collect(Vector2 hero)
         {
             if (!InReach(hero)) return;
+            hasGun = hasShotgun = true;
             if (rounds == 0) rounds = Magazine;
             if (shells == 0) shells = Shells;
             pickup.gameObject.SetActive(false);
+        }
+
+        public void ThrowEmpty(Vector2 origin, Vector2 direction, int damage)
+        {
+            if (!Active || Unarmed || Ammo != 0) return;
+            var gun = thrown[Shotgun ? 1 : 0];
+            gun.body.position = origin;
+            gun.body.right = direction;
+            gun.direction = direction;
+            gun.damage = damage;
+            gun.body.gameObject.SetActive(true);
+            if (Shotgun) hasShotgun = false;
+            else hasGun = false;
+            if (!Unarmed) Shotgun = hasShotgun;
+        }
+
+        void AdvanceThrows(float dt)
+        {
+            foreach (var gun in thrown)
+            {
+                if (!gun.body.gameObject.activeSelf) continue;
+                Vector2 from = gun.body.position;
+                float distance = 19f * dt;
+                Vector2 to = from + gun.direction * distance;
+                if (Hit(from, gun.direction, distance, gun.damage, new Vector2(.35f, .28f)) ||
+                    Mathf.Abs(to.x) > limits.x + .65f || Mathf.Abs(to.y) > limits.y + .65f)
+                {
+                    gun.body.gameObject.SetActive(false);
+                    continue;
+                }
+                gun.body.position = to;
+                gun.body.Rotate(0, 0, -900f * dt);
+            }
         }
 
         void Recover(int currentBeat)
@@ -250,6 +314,7 @@ namespace BeatBrain
             bool newBeat = currentBeat > beat;
             beat = currentBeat;
             float dt = Time.deltaTime;
+            AdvanceThrows(dt);
             foreach (var enemy in enemies)
             {
                 if (enemy.hp == 0)

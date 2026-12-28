@@ -345,9 +345,8 @@ namespace BeatBrain
                 if (dash) BoostDash(pressed - delay);
                 return;
             }
-            bool empty = !dash && arena.Battle.Active && arena.Battle.Ammo == 0;
+            bool empty = !dash && arena.Battle.Active && !arena.Battle.Unarmed && arena.Battle.Ammo == 0;
             ShowTiming(pressed - delay, dash, empty);
-            if (empty && pressed - delay >= boostUntil) dryFire.Play();
         }
 
         void Notify(string message)
@@ -633,7 +632,8 @@ namespace BeatBrain
             }
             if (!dash)
             {
-                if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
+                if (empty) dryFire.Play();
+                if (activate && !empty) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect);
             }
             if (paired) return;

@@ -192,8 +192,13 @@ namespace BeatBrain
         internal void SwitchWeapon()
         {
             Battle.SwitchWeapon();
+            RefreshWeapon();
+        }
+
+        void RefreshWeapon()
+        {
             shotgunBarrel.gameObject.SetActive(Battle.Shotgun);
-            aim.gameObject.SetActive(!Battle.Active || Battle.Ammo > 0);
+            aim.gameObject.SetActive(!Battle.Unarmed);
             fist.enabled = false;
         }
 
@@ -203,9 +208,9 @@ namespace BeatBrain
             Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
             Vector2 dir = (point - origin).normalized;
             if (dir == Vector2.zero) dir = aim.right;
-            if (Battle.Active && !freeShot)
+            if (Battle.Active && (!freeShot || Battle.Unarmed))
             {
-                if (Battle.Ammo == 0)
+                if (Battle.Unarmed)
                 {
                     punchUntil = Time.time + .12f;
                     fist.transform.localPosition = dir * .74f;
@@ -215,8 +220,13 @@ namespace BeatBrain
                     Battle.Hit(origin, dir, 1.05f, damage);
                     return;
                 }
+                if (Battle.Ammo == 0)
+                {
+                    Battle.ThrowEmpty(origin, dir, perfect ? 30 : damage >= 10 ? 20 : 0);
+                    RefreshWeapon();
+                    return;
+                }
                 Battle.SpendRound(origin);
-                if (Battle.Ammo == 0) aim.gameObject.SetActive(false);
             }
             if (!Battle.Shotgun)
             {
@@ -295,11 +305,7 @@ namespace BeatBrain
                 Keyboard.current.eKey.wasPressedThisFrame)
             {
                 Battle.Collect(player.position);
-                if (Battle.Ammo > 0)
-                {
-                    aim.gameObject.SetActive(true);
-                    fist.enabled = false;
-                }
+                if (Battle.Ammo > 0) RefreshWeapon();
             }
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
