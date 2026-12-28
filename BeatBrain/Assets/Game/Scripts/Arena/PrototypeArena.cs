@@ -407,7 +407,7 @@ namespace BeatBrain
             }
             if (!Battle.Shotgun)
             {
-                Shoot(origin, dir, damage, WeaponKind.MachineGun);
+                Shoot(origin, dir, perfect ? 18 : great ? 11 : 3, WeaponKind.MachineGun);
                 return;
             }
 
