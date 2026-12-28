@@ -71,6 +71,10 @@ namespace BeatBrain
             Color accent = boosted ? BoostBlue : Color.white;
             if (!overhead)
             {
+                // Soften the background only under the cursor, leaving the incoming notes clear.
+                Disc(center, radius * 1.28f, new Color32(2, 4, 10, 32));
+                Disc(center, radius * 1.11f, new Color32(2, 4, 10, 55));
+                Disc(center, radius, new Color32(2, 4, 10, 76));
                 DrawArc(center, radius, true, accent);
                 DrawArc(center, radius, false, accent);
             }
@@ -81,8 +85,9 @@ namespace BeatBrain
                 return;
             }
             float target = 6 * scale;
-            Chevron(center, -target, scale, Rail, true);
-            Chevron(center, target, scale, Rail, true);
+            Color marker = overhead ? Rail : Color.white;
+            Chevron(center, -target, scale, marker, true);
+            Chevron(center, target, scale, marker, true);
             Color dotColor = Color.white;
 
             // Position and visibility depend only on song time. Input changes opacity.
@@ -126,9 +131,13 @@ namespace BeatBrain
                 if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }
 
-            float dot = Mathf.Max(1.4f, (dotColor == Color.white ? 1.8f : 3f) * scale);
-            Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
-            Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), dotColor, 0);
+            if (overhead)
+            {
+                float dot = Mathf.Max(1.4f, (dotColor == Color.white ? 1.8f : 3f) * scale);
+                Disc(center, dot + 1, Ink);
+                Disc(center, dot, dotColor);
+            }
+            else DrawAimDot(center, scale, dotColor);
             GUI.color = previous;
         }
 
@@ -173,20 +182,34 @@ namespace BeatBrain
                         Pill(new Rect(side < 0 ? edge - width : edge, y, width, height), fill, 0);
                 }
             }
-            if (overhead) return;
-            float r = 3 * scale;
-            Pill(new Rect(center.x - r - 1, center.y - r - 1, 2 * r + 2, 2 * r + 2), Ink, 0);
-            Pill(new Rect(center.x - r, center.y - r, 2 * r, 2 * r), BoostBlue, 0);
+            if (!overhead) DrawAimDot(center, scale, BoostBlue);
+        }
+
+        static void Disc(Vector2 center, float radius, Color tint)
+        {
+            Pill(new Rect(center.x - radius, center.y - radius, radius * 2, radius * 2), tint, 0);
+        }
+
+        static void DrawAimDot(Vector2 center, float scale, Color tint)
+        {
+            bool colored = tint != Color.white;
+            float radius = (colored ? 3.25f : 2.45f) * scale;
+            Disc(center, radius + Mathf.Max(1.5f, 1.85f * scale), Ink);
+            tint.a = 1f;
+            Disc(center, radius, tint);
+            if (colored) Disc(center, 1.35f * scale, Color.white);
         }
 
         static void DrawArc(Vector2 center, float radius, bool top, Color accent)
         {
-            float outer = radius + 2;
-            float height = radius * .28f + 2;
+            float outline = Mathf.Max(1.6f, radius * .17f);
+            float stroke = radius * .26f;
+            float outer = radius + outline;
+            float height = outer - radius * .57f;
             float y = top ? -outer : outer - height;
             GUI.BeginGroup(new Rect(center.x - outer, center.y + y, outer * 2, height));
-            Pill(new Rect(0, -y - outer, outer * 2, outer * 2), Ink, radius * .18f + 3);
-            Pill(new Rect(2, -y - radius, radius * 2, radius * 2), accent, radius * .18f);
+            Pill(new Rect(0, -y - outer, outer * 2, outer * 2), Ink, stroke + 2 * outline);
+            Pill(new Rect(outline, -y - radius, radius * 2, radius * 2), accent, stroke);
             GUI.EndGroup();
         }
 
