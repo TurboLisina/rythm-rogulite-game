@@ -38,7 +38,7 @@ namespace BeatBrain
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
         public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
-            bool aiming, Vector2 aim, Rect feedback)
+            bool aiming, Vector2 aim)
         {
             float scale = Scale;
             float half = Mathf.Min(Screen.width / 2f, (17 + Speed * (float)Preview(compact)) * scale);
@@ -49,16 +49,16 @@ namespace BeatBrain
             {
                 var bounds = new Rect(point.x - half, point.y - margin, half * 2, margin * 2);
                 var cursor = new Rect(aim.x - half, aim.y - margin, half * 2, margin * 2);
-                if (bounds.Overlaps(cursor) || bounds.Overlaps(feedback))
+                if (bounds.Overlaps(cursor))
                 {
-                    float above = Mathf.Min(cursor.yMin, feedback.yMin) - margin - 4;
-                    point.y = above >= margin ? above : Mathf.Max(cursor.yMax, feedback.yMax) + margin + 4;
+                    float above = cursor.yMin - margin - 4;
+                    point.y = above >= margin ? above : cursor.yMax + margin + 4;
                 }
             }
             DrawReticle(clock, now, point, compact, true);
         }
 
-        public static Rect DrawReticle(SongClock clock, double now, Vector2 center, bool compact, bool overhead = false)
+        public static void DrawReticle(SongClock clock, double now, Vector2 center, bool compact, bool overhead = false)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
@@ -98,13 +98,6 @@ namespace BeatBrain
             Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
             Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), dotColor, 0);
             GUI.color = previous;
-
-            float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(200 * scale, 178, 300));
-            float x = Mathf.Clamp(center.x - w / 2, 4, Screen.width - w - 4);
-            float gap = radius + 10;
-            float y = center.y + gap;
-            if (y + 35 > Screen.height - 4) y = center.y - gap - 35;
-            return new Rect(x, y, w, 35);
         }
 
         static void DrawArc(Vector2 center, float radius, bool top)
@@ -144,8 +137,6 @@ namespace BeatBrain
             4 => new Color32(249, 146, 255, 255),
             _ => Lime
         };
-
-        public static void ComboBadge(Rect badge) => Pill(badge, Ink, 0);
 
         public static void Result(Rect area, float ms, Color color)
         {

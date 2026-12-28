@@ -73,7 +73,7 @@ namespace BeatBrain
         const string GlowKey = "BeatBrain.PerfectGlow";
         bool glowEnabled;
         double glowStart = double.NegativeInfinity;
-        string timing, judgement;
+        string timing;
         Color timingColor;
         GUIStyle timingStyle;
         string status = "Loading 80.mp3";
@@ -590,36 +590,21 @@ namespace BeatBrain
             if (glowEnabled && perfect && dsp - glowStart >= 1.0)
                 glowStart = dsp;
 
-            judgement = grade;
             timing = $"{grade}   {ms:+0;-0;0} ms";
         }
 
-        void DrawTiming(double now, Rect area)
+        void DrawDebugTiming(double now)
         {
+            if (timing == null || now >= tapUntil) return;
             timingStyle ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                fontSize = 13
             };
-            timingStyle.fontSize = Mathf.Clamp((int)(area.width / 16), 12, 19);
-            bool showGrade = timing != null && now < tapUntil;
-            if (showGrade)
-            {
-                timingStyle.normal.textColor = timingColor;
-                bool simple = usingReticle && !debug;
-                if (simple) RhythmLane.ComboBadge(new Rect(area.x, area.y, area.width, 25));
-                else RhythmLane.Result(area, deviation, timingColor);
-                float width = combo > 0 ? area.width * .76f : area.width;
-                GUI.Label(new Rect(area.x, area.y, width, 25), simple ? judgement : timing, timingStyle);
-            }
-            if (combo > 0)
-            {
-                timingStyle.normal.textColor = Color.white;
-                float x = area.x + area.width * .76f;
-                var badge = new Rect(x, area.y, area.width * .24f, 25);
-                if (!showGrade) RhythmLane.ComboBadge(badge);
-                GUI.Label(badge, $"x{combo}", timingStyle);
-            }
+            timingStyle.normal.textColor = timingColor;
+            RhythmLane.Result(new Rect(12, 139, 365, 35), deviation, timingColor);
+            GUI.Label(new Rect(12, 139, 365, 23), timing, timingStyle);
         }
 
         void OnGUI()
@@ -637,7 +622,8 @@ namespace BeatBrain
                     cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }
-            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug);
+            if (arena.Battle.Active) hud.Draw(arena, view, player, endTime - now, debug, combo);
+            else if (playing && !listening) hud.DrawCombo(debug ? 180 : 46, combo);
             if (playing && !track && !arena.Battle.Active)
             {
                 float width = Mathf.Min(Screen.width - 12, 440);
@@ -661,23 +647,15 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
-                Rect result = usingReticle
-                    ? RhythmLane.DrawReticle(this, now, aimPoint, compactLane)
-                    : default;
+                if (usingReticle) RhythmLane.DrawReticle(this, now, aimPoint, compactLane);
                 Vector3 head = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
                 if (head.z > 0)
                     RhythmLane.DrawOverhead(this, now, new Vector2(head.x, Screen.height - head.y),
-                        compactLane, usingReticle, aimPoint, result);
-                if (usingReticle)
-                {
-                    if (!track && !arena.Battle.Active && !debug && now < BeatTime(4) && timing == null)
-                        GUI.Box(result, "Click when arrows align");
-                    else
-                        DrawTiming(now, result);
-                    hidePanel = aimPoint.x < 550 && aimPoint.y < 320;
-                }
+                        compactLane, usingReticle, aimPoint);
+                hidePanel = usingReticle && aimPoint.x < 550 && aimPoint.y < 320;
             }
             if (!debug || hidePanel || listening) return;
+            DrawDebugTiming(now);
             double elapsed = now - BeatTime(0);
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 124), "");

@@ -60,7 +60,18 @@ namespace BeatBrain
             return new Vector2(p.x, Screen.height - p.y) / scale;
         }
 
-        public void Draw(PrototypeArena arena, Camera view, Transform player, double left, bool debug)
+        public void DrawCombo(float y, int combo)
+        {
+            if (combo <= 0) return;
+            Color previous = GUI.color;
+            Fill(14, y, 109, 29, Ink);
+            Fill(14, y, 3, 29, Gold);
+            Label(23, y, 46, 29, "КОМБО", 11, Muted);
+            Label(69, y, 48, 29, $"×{combo}", combo < 1000 ? 17 : 13, Gold, TextAnchor.MiddleRight);
+            GUI.color = previous;
+        }
+
+        public void Draw(PrototypeArena arena, Camera view, Transform player, double left, bool debug, int combo)
         {
             var battle = arena.Battle;
             var saved = GUI.matrix;
@@ -69,7 +80,7 @@ namespace BeatBrain
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float width = Screen.width / scale;
             float height = Screen.height / scale;
-            float y = debug ? 146 / scale : 14;
+            float y = debug ? 180 / scale : 14;
             Color life = battle.Health > 30 ? Mint : Pink;
             Fill(14, y, 247, 58, Ink);
             Fill(14, y, 3, 58, life);
@@ -82,6 +93,7 @@ namespace BeatBrain
                 float amount = Mathf.Clamp01(battle.Health / 10f - i);
                 if (amount > 0) Fill(30 + 8 * i, y + 38, 6 * amount, 8, life);
             }
+            DrawCombo(y + 62, combo);
             Fill(123, y + 10, 1, 38, Panel);
             bool empty = battle.Ammo == 0;
             Label(138, y + 5, 116, 19, empty ? "КУЛАКИ" : "ПУЛЕМЁТ", 12, empty ? Gold : Muted);
