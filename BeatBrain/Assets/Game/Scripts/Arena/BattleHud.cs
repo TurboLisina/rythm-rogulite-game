@@ -130,6 +130,12 @@ namespace BeatBrain
             Label(right + 84, 19, 74, 18, "ОСТАЛОСЬ", 11, Muted);
             Label(right + 84, 37, 74, 29, double.IsInfinity(left) ? "—" : Clock(left), 20, Mint);
 
+            Fill(right, 76, 165, 34, Ink);
+            Label(right + 12, 78, 92, 22, $"ВОЛНА {battle.Wave}", 13, White);
+            Label(right + 94, 78, 59, 22, $"{battle.BeatsLeft} / {ArenaBattle.WaveBeats}", 13, Gold, TextAnchor.MiddleRight);
+            for (int i = 0; i < ArenaBattle.WaveBeats; i++)
+                Fill(right + 12 + i * 9, 102, 6, 3, i < battle.BeatsLeft ? Gold : Panel);
+
             // Two small chevrons under the player, independent of the aim reticle.
             Vector2 hero = ScreenPoint(view, player.position, scale);
             float py = Mathf.Min(height - 14, hero.y + Screen.height / scale * .054f);
