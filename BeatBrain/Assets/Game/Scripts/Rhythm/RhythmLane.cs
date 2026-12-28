@@ -37,6 +37,7 @@ namespace BeatBrain
 
         static readonly Color HoldColor = new Color32(194, 137, 255, 255);
         const float Speed = 320f;
+        const float OverheadNoteScale = 1.11f;
         internal static double Preview(bool compact) => compact ? .24 : .36;
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
@@ -44,7 +45,7 @@ namespace BeatBrain
             bool aiming, Vector2 aim, double boostLeft)
         {
             float scale = Scale;
-            float half = Mathf.Min(Screen.width / 2f, (39 + Speed * (float)Preview(compact)) * scale);
+            float half = Mathf.Min(Screen.width / 2f, (45 + Speed * (float)Preview(compact)) * scale);
             float margin = 16 * scale;
             point.x = Mathf.Clamp(point.x, half, Screen.width - half);
             point.y = Mathf.Clamp(point.y, margin, Screen.height - margin);
@@ -58,6 +59,15 @@ namespace BeatBrain
                     point.y = above >= margin ? above : cursor.yMax + margin + 4;
                 }
             }
+            Color previous = GUI.color;
+            GUI.color = Color.white;
+            float span = boostLeft > 0 ? Mathf.Min(half, (compact ? 53 : 68) * scale) : half;
+            float rim = Mathf.Max(1f, 1.2f * scale);
+            var panel = new Rect(point.x - span, point.y - margin, span * 2, margin * 2);
+            Pill(panel, boostLeft > 0 ? BoostBlue : new Color32(194, 216, 248, 175), 0);
+            Pill(new Rect(panel.x + rim, panel.y + rim, panel.width - 2 * rim, panel.height - 2 * rim),
+                new Color32(4, 7, 16, 255), 0);
+            GUI.color = previous;
             DrawReticle(clock, now, point, compact, boostLeft, true);
         }
 
@@ -87,9 +97,10 @@ namespace BeatBrain
                 return;
             }
             float target = 6 * scale;
-            Color marker = overhead ? Rail : Color.white;
-            Chevron(center, -target, scale, marker, true);
-            Chevron(center, target, scale, marker, true);
+            float noteScale = overhead ? scale * OverheadNoteScale : scale;
+            Color marker = Color.white;
+            Chevron(center, -target, noteScale, marker, true);
+            Chevron(center, target, noteScale, marker, true);
             Color dotColor = Color.white;
 
             // Position and visibility depend only on song time. Input changes opacity.
@@ -106,7 +117,7 @@ namespace BeatBrain
 
                 float distance = target + Speed * (float)Math.Max(0, left) * scale;
                 float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04));
-                float alpha = fadeIn * (nearest ? 1f : .58f);
+                float alpha = fadeIn * (nearest ? 1f : overhead ? .74f : .58f);
                 bool spent = clock.Played(slot);
                 NoteInput action = hold ? NoteInput.Any : clock.InputFor(slot);
                 Color note = hold ? HoldColor : NoteColor(action);
@@ -119,17 +130,17 @@ namespace BeatBrain
                     float endDistance = target + reach * Mathf.Clamp01((float)(endLeft / (preview + clock.Period)));
                     Color tail = HoldColor;
                     tail.a = alpha * (locked ? .29f : 1f) * FadeOut(endLeft);
-                    HoldRails(center, distance, endDistance, scale, tail);
-                    Chevron(center, -endDistance, scale, tail);
-                    Chevron(center, endDistance, scale, tail);
+                    HoldRails(center, distance, endDistance, noteScale, tail);
+                    Chevron(center, -endDistance, noteScale, tail);
+                    Chevron(center, endDistance, noteScale, tail);
                     if (holding && Math.Abs(endLeft) <= SongClock.PerfectWindow) dotColor = Color.cyan;
                 }
                 if (left >= -SongClock.Window)
                 {
                     note.a = alpha * (spent ? .29f : 1f) * FadeOut(left);
                     if (!spent && Math.Abs(left) <= SongClock.PerfectWindow) dotColor = note;
-                    if (action != NoteInput.Right) Chevron(center, -distance, scale, note);
-                    if (action != NoteInput.Left) Chevron(center, distance, scale, note);
+                    if (action != NoteInput.Right) Chevron(center, -distance, noteScale, note);
+                    if (action != NoteInput.Left) Chevron(center, distance, noteScale, note);
                 }
                 if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }
