@@ -98,6 +98,8 @@ namespace BeatBrain
         public int BeatsLeft => WaveBeats - Mathf.Max(0, beat) % WaveBeats;
         const int DangerRed = 0xFF4955, TimerRed = 0xFF989E;
         const float GunnerRate = .70f;
+        const float GunnerWindup = .4f, BoltSpeed = 5.8f;
+        readonly System.Random gunnerRandom = new System.Random();
         const float SlamRadius = 2.1f, Windup = .8f;
         readonly Transform portal, danger, pulse;
         int pendingBeat = -1;
@@ -993,6 +995,18 @@ namespace BeatBrain
             e.attackAt = Time.time + 3.25f;
         }
 
+        Vector2 GunnerAim(Vector2 pos, Vector2 hero, Vector2 direct)
+        {
+            // Roll once per fan, before the visible wind-up. Cap prediction on long shots.
+            if (gunnerRandom.Next(10) >= 3) return direct;
+            Vector2 velocity = world.WalkVelocity;
+            if (velocity.sqrMagnitude < .0001f) return direct;
+            float lookAhead = Mathf.Min(1.6f, GunnerWindup + Vector2.Distance(pos, hero) / BoltSpeed);
+            Vector2 predicted = hero + velocity * lookAhead;
+            Vector2 aim = Vector2.Min(limits, Vector2.Max(-limits, predicted)) - pos;
+            return aim.sqrMagnitude > .0001f ? aim.normalized : direct;
+        }
+
         void FireFan(Vector2 pos, Vector2 dir)
         {
             for (int i = -1; i <= 1; i++)
@@ -1005,7 +1019,7 @@ namespace BeatBrain
                     Vector2 aim = Quaternion.Euler(0, 0, i * 18f) * (Vector3)dir;
                     bolt.body.position = pos;
                     bolt.body.right = aim;
-                    bolt.velocity = aim * 5.8f;
+                    bolt.velocity = aim * BoltSpeed;
                     bolt.body.gameObject.SetActive(true);
                     break;
                 }
@@ -1110,10 +1124,10 @@ namespace BeatBrain
                         enemy.attackAt = Time.time + 1.05f;
                     }
                 }
-                else if (Time.time >= enemy.attackAt - .4f)
+                else if (Time.time >= enemy.attackAt - GunnerWindup)
                 {
                     // Hold the original firing line during the wind-up so the player can dodge.
-                    if (enemy.lockedAim == Vector2.zero) enemy.lockedAim = dir;
+                    if (enemy.lockedAim == Vector2.zero) enemy.lockedAim = GunnerAim(pos, hero, dir);
                     dir = enemy.lockedAim;
                     enemy.face.localScale = Vector3.one * 1.48f;
                     if (Time.time >= enemy.attackAt)

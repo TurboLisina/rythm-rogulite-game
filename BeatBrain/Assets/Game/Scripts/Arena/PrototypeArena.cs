@@ -94,6 +94,7 @@ namespace BeatBrain
         bool frozen;
         internal ArenaBattle Battle { get; private set; }
         internal Vector2 Position => player.position;
+        internal Vector2 WalkVelocity => Vector2.ClampMagnitude(player.linearVelocity, Speed);
 
         void Awake()
         {
