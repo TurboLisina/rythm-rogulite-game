@@ -132,7 +132,7 @@ namespace BeatBrain
 
         public static void ComboBadge(Rect badge) => Pill(badge, Ink, 0);
 
-        public static void Result(Rect area, float ms, Color color, bool skipped)
+        public static void Result(Rect area, float ms, Color color, bool noTimingTarget)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
@@ -144,7 +144,7 @@ namespace BeatBrain
             float windowMs = (float)(SongClock.Window * 1000);
             float perfect = half * (float)(SongClock.PerfectWindow * 1000) / windowMs;
             Pill(new Rect(center - perfect, y, 2 * perfect, 3), Rail, 0);
-            if (skipped)
+            if (noTimingTarget)
             {
                 GUI.color = previous;
                 return;

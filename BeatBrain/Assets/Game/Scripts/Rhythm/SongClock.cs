@@ -21,7 +21,8 @@ namespace BeatBrain
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
         int lastDash, lastShot;
-        bool skipped;
+        bool noTimingTarget;
+        AudioSource dryFire;
         PrototypeArena arena;
         float deviation;
         double noticeUntil;
@@ -92,6 +93,31 @@ namespace BeatBrain
             return source;
         }
 
+        static AudioClip CreateDryFire(int rate)
+        {
+            // Two damped impacts: the trigger stops, then the mechanism springs back.
+            var rng = new System.Random(812);
+            var samples = new float[rate / 8];
+            void Impact(float start, float level, float frequency)
+            {
+                int first = (int)(rate * start);
+                for (int i = first; i < samples.Length; i++)
+                {
+                    float t = (i - first) / (float)rate;
+                    float noise = (float)rng.NextDouble() * 2 - 1;
+                    float angle = 2 * Mathf.PI * frequency * t;
+                    float body = Mathf.Sin(angle) + .42f * Mathf.Sin(angle * 2.71f);
+                    samples[i] += level * Mathf.Min(1, t * 3600) *
+                        (.43f * body * Mathf.Exp(-120 * t) + noise * Mathf.Exp(-320 * t));
+                }
+            }
+            Impact(0, .54f, 520);
+            Impact(.031f, .34f, 320);
+            var clip = AudioClip.Create("Empty chamber", samples.Length, 1, rate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
         IEnumerator Start()
         {
             reticle = PlayerPrefs.GetInt(ReticleKey, 1) != 0;
@@ -113,6 +139,8 @@ namespace BeatBrain
                 ticks[i] = Source();
                 ticks[i].clip = click;
             }
+            dryFire = Source();
+            dryFire.clip = CreateDryFire(rate);
             feedback = Source();
             var hit = new float[rate / 10];
             for (int i = 0; i < hit.Length; i++)
@@ -188,6 +216,7 @@ namespace BeatBrain
             battleResult = null;
             if (arena.Battle.Active) arena.ResetCombat();
             song.Stop();
+            dryFire.Stop();
             feedback.Stop();
             foreach (var tick in ticks) tick.Stop();
             RestoreCursor();
@@ -216,7 +245,7 @@ namespace BeatBrain
             endTime = track ? Math.Min(song.clip.length, SlotTime(end)) : double.PositiveInfinity;
             combo = 0;
             lastDash = lastShot = -1;
-            skipped = false;
+            noTimingTarget = false;
             battleStart = first / BeatMap.Slots;
             arena.ResetCombat(track && !preview);
             double launch = AudioSettings.dspTime + (listen ? .10 : Lead);
@@ -309,7 +338,10 @@ namespace BeatBrain
                 return;
             }
             if (track && (pressed - delay >= endTime + Window || pressed - delay < SlotTime(firstSlot) - Window)) return;
-            ShowTiming(pressed - delay, dash);
+            // Even a second click on a consumed note should give empty-chamber feedback.
+            bool empty = !dash && arena.Battle.Active && arena.Battle.Ammo == 0;
+            if (empty) dryFire.Play();
+            ShowTiming(pressed - delay, dash, empty);
         }
 
         void Notify(string message)
@@ -453,7 +485,6 @@ namespace BeatBrain
             }
             if (!playing) return;
             double now = SongTime;
-            if (!calibrating && !listening) ExpireNotes(now - delay);
             if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
                 if (arena.Battle.Active) FinishBattle(true);
@@ -504,29 +535,8 @@ namespace BeatBrain
 
         internal bool Played(int slot) => slot < nextNote;
 
-        void ExpireNotes(double now)
+        void ShowTiming(double now, bool dash, bool empty)
         {
-            while (nextNote < endSlot && SlotTime(nextNote) <= now)
-            {
-                if (!Note(nextNote, out double time))
-                {
-                    nextNote++;
-                    continue;
-                }
-                if (now - time <= Window + 1e-9) break;
-                nextNote++;
-                combo = Math.Max(0, combo - 1);
-                if (arena.Battle.Active) hud.Record("MISS", combo, skippedNote: true);
-                skipped = true;
-                timing = judgement = "MISS";
-                timingColor = new Color(1f, .32f, .42f);
-                tapUntil = now + .23;
-            }
-        }
-
-        void ShowTiming(double now, bool dash)
-        {
-            ExpireNotes(now);
             int center = Math.Max(0, SlotAt(now));
             double nearest = double.PositiveInfinity;
             int chosen = -1;
@@ -542,7 +552,7 @@ namespace BeatBrain
             {
                 if (now < BeatTime(0) || now >= endTime) return;
                 combo = 0;
-                skipped = true;
+                noTimingTarget = true;
                 timing = judgement = "MISS";
                 timingColor = new Color(1f, .32f, .42f);
                 tapUntil = now + .23;
@@ -577,33 +587,31 @@ namespace BeatBrain
             string grade;
             Color color;
             int damage;
-            if (error <= PerfectWindow * 1000)
+            bool perfect = error <= PerfectWindow * 1000;
+            if (perfect)
                 (grade, color, damage) = ("PERFECT", Color.cyan, 15);
-            else if (error <= 80)
-                (grade, color, damage) = ("GREAT", Color.green, 10);
             else if (inWindow)
-                (grade, color, damage) = ("GOOD", Color.yellow, 7);
+                (grade, color, damage) = ("GREAT", Color.green, 10);
             else
                 (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
 
-            if (!dash) arena.Fire(damage, color);
+            if (!dash) arena.Fire(damage, color, perfect);
             if (paired) return;
-            if (error <= 80) combo++;
-            else if (!inWindow) combo = 0;
+            combo = inWindow ? combo + 1 : 0;
             if (arena.Battle.Active) hud.Record(grade, combo);
             tapUntil = SongTime - delay + .32;
-            skipped = false;
+            noTimingTarget = false;
             deviation = (float)ms;
             timingColor = color;
 
-            if (grade == "PERFECT")
+            if (perfect && !empty)
             {
                 feedback.pitch = 1.2f;
                 feedback.PlayOneShot(hitSound);
             }
 
             double dsp = AudioSettings.dspTime;
-            if (glowEnabled && grade == "PERFECT" && dsp - glowStart >= 1.0)
+            if (glowEnabled && perfect && dsp - glowStart >= 1.0)
                 glowStart = dsp;
 
             judgement = grade;
@@ -624,7 +632,7 @@ namespace BeatBrain
                 timingStyle.normal.textColor = timingColor;
                 bool simple = usingReticle && !debug;
                 if (simple) RhythmLane.ComboBadge(new Rect(area.x, area.y, area.width, 25));
-                else RhythmLane.Result(area, deviation, timingColor, skipped);
+                else RhythmLane.Result(area, deviation, timingColor, noTimingTarget);
                 float width = combo > 0 ? area.width * .76f : area.width;
                 GUI.Label(new Rect(area.x, area.y, width, 25), simple ? judgement : timing, timingStyle);
             }
@@ -721,6 +729,7 @@ namespace BeatBrain
             if (cmhClip) Destroy(cmhClip);
             if (click) Destroy(click);
             if (hitSound) Destroy(hitSound);
+            if (dryFire && dryFire.clip) Destroy(dryFire.clip);
         }
     }
 }

@@ -12,21 +12,19 @@ namespace BeatBrain
         static readonly Color Pink = new Color32(255, 104, 143, 255);
         static readonly Color White = Color.white;
 
-        int perfect, great, good, missed, skipped, best;
+        int perfect, great, missed, best;
         GUIStyle style;
 
         public void Reset()
         {
-            perfect = great = good = missed = skipped = best = 0;
+            perfect = great = missed = best = 0;
         }
 
-        public void Record(string grade, int combo, bool skippedNote = false)
+        public void Record(string grade, int combo)
         {
             best = Mathf.Max(best, combo);
-            if (skippedNote) skipped++;
-            else if (grade == "PERFECT") perfect++;
+            if (grade == "PERFECT") perfect++;
             else if (grade == "GREAT") great++;
-            else if (grade == "GOOD") good++;
             else missed++;
         }
 
@@ -160,9 +158,12 @@ namespace BeatBrain
             }
             Row(28, 196, "PERFECT", perfect, Mint);
             Row(28, 228, "GREAT", great, new Color32(170, 247, 105, 255));
-            Row(28, 260, "GOOD", good, Gold);
-            Row(279, 196, "Мимо ритма", missed, Pink);
-            Row(279, 228, "Пропущено нот", skipped, Pink);
+            Row(28, 260, "MISS", missed, Pink);
+            int total = perfect + great + missed;
+            string accuracy = total == 0 ? "—" : $"{100f * (perfect + great) / total:0.#}%";
+            Label(279, 196, 223, 29, "В ритм", 15, Muted);
+            Label(412, 196, 90, 29, accuracy, 17, White, TextAnchor.MiddleRight);
+            Row(279, 228, "Всего оценок", total, Muted);
             Row(279, 260, "Получено урона", 100 - hp, Muted);
             Fill(28, 306, 476, 1, Panel);
             Label(0, 317, 532, 28, "ENTER    Повторить", 17, accent, TextAnchor.MiddleCenter);

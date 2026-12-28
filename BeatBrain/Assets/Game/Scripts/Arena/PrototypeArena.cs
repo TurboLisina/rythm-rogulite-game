@@ -29,11 +29,35 @@ namespace BeatBrain
         Transform health;
         int hp;
         float respawn;
+        internal enum WeaponKind { MachineGun, Shotgun, DualPistols, Beam }
+
+        [System.Serializable]
+        sealed class PerfectShotScales
+        {
+            [Range(1f, 5f)] public float machineGun = 2f;
+            [Range(1f, 5f)] public float shotgun = 2f;
+            [Range(1f, 5f)] public float dualPistols = 2f;
+            [Range(1f, 5f)] public float beam = 2f;
+
+            public float For(WeaponKind kind) => kind switch
+            {
+                WeaponKind.MachineGun => machineGun,
+                WeaponKind.Shotgun => shotgun,
+                WeaponKind.DualPistols => dualPistols,
+                WeaponKind.Beam => beam,
+                _ => 1f
+            };
+        }
+
+        [SerializeField] PerfectShotScales perfectShotScale = new PerfectShotScales();
+        static readonly Vector2 BaseShotSize = new Vector2(.38f, .11f);
+
         struct Shot
         {
             public SpriteRenderer sprite;
             public Vector2 direction;
             public int damage;
+            public Vector2 halfSize;
         }
         readonly Shot[] shots = new Shot[32];
         int cursor;
@@ -123,7 +147,7 @@ namespace BeatBrain
             health = Box(range, "HP", target.x, .74f, 1.4f, .1f, 0x60F5BC, 2);
             for (int i = 0; i < shots.Length; i++)
             {
-                shots[i].sprite = Box(null, "Shot", 0, 0, .38f, .11f, 0xFFFFFF, 8)
+                shots[i].sprite = Box(null, "Shot", 0, 0, BaseShotSize.x, BaseShotSize.y, 0xFFFFFF, 8)
                     .GetComponent<SpriteRenderer>();
                 shots[i].sprite.enabled = false;
             }
@@ -160,7 +184,8 @@ namespace BeatBrain
             if (hp == 0) respawn = Time.time + .5f;
         }
 
-        internal void Fire(int damage, Color color)
+        internal void Fire(int damage, Color color, bool perfect = false,
+            WeaponKind weapon = WeaponKind.MachineGun)
         {
             Vector2 origin = player.transform.position;
             Vector2 point = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
@@ -185,6 +210,10 @@ namespace BeatBrain
             cursor = (cursor + 1) % shots.Length;
             shot.direction = dir;
             shot.damage = damage;
+            // Pooled shots must reset both their sprite and hit area on every use.
+            Vector2 size = BaseShotSize * (perfect ? perfectShotScale.For(weapon) : 1f);
+            shot.halfSize = size * .5f;
+            shot.sprite.transform.localScale = new Vector3(size.x, size.y, 1);
             shot.sprite.color = color;
             shot.sprite.transform.position = origin;
             shot.sprite.transform.right = dir;
@@ -192,18 +221,31 @@ namespace BeatBrain
             Advance(ref shot, .94f);
         }
 
+        bool HitsDummy(Vector2 from, Vector2 dir, float distance, Vector2 halfSize)
+        {
+            // Project the whole swept rectangle and the 1x1 target onto their four axes.
+            Vector2 delta = target - (from + dir * (distance * .5f));
+            float length = halfSize.x + distance * .5f;
+            float width = halfSize.y;
+            float x = Mathf.Abs(dir.x), y = Mathf.Abs(dir.y);
+            float targetExtent = .5f * (x + y);
+            return Mathf.Abs(delta.x) <= .5f + x * length + y * width &&
+                Mathf.Abs(delta.y) <= .5f + y * length + x * width &&
+                Mathf.Abs(Vector2.Dot(delta, dir)) <= length + targetExtent &&
+                Mathf.Abs(delta.x * dir.y - delta.y * dir.x) <= width + targetExtent;
+        }
+
         void Advance(ref Shot shot, float distance)
         {
             Vector2 from = shot.sprite.transform.position;
             Vector2 end = from + shot.direction * distance;
             // Test the whole traveled segment, including the barrel at spawn.
-            var bounds = new Bounds(target, new Vector3(1, 1, 1));
-            if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage))
+            if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage, shot.halfSize))
             {
                 shot.sprite.enabled = false;
                 return;
             }
-            if (!Battle.Active && hp > 0 && bounds.IntersectRay(new Ray(from, shot.direction), out float hit) && hit <= distance)
+            if (!Battle.Active && hp > 0 && HitsDummy(from, shot.direction, distance, shot.halfSize))
             {
                 SetHealth(hp - shot.damage);
                 shot.sprite.enabled = false;

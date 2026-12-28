@@ -187,13 +187,28 @@ namespace BeatBrain
             return along - Mathf.Sqrt(disc);
         }
 
-        public bool Hit(Vector2 from, Vector2 dir, float distance, int damage)
+        static float ProjectileHit(Vector2 from, Vector2 dir, Vector2 center, Vector2 halfSize)
+        {
+            // Project into the projectile's local frame. Normal lateral reach remains .49.
+            const float radius = .435f;
+            Vector2 delta = center - from;
+            float side = Mathf.Abs(delta.x * dir.y - delta.y * dir.x);
+            float gap = Mathf.Max(0, side - halfSize.y);
+            if (gap > radius) return float.PositiveInfinity;
+            float along = Vector2.Dot(delta, dir);
+            float reach = halfSize.x + Mathf.Sqrt(radius * radius - gap * gap);
+            return along < -reach ? float.PositiveInfinity : Mathf.Max(0, along - reach);
+        }
+
+        public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default)
         {
             Enemy nearest = null;
             foreach (var enemy in enemies)
             {
                 if (enemy.hp == 0) continue;
-                float hit = HitDistance(from, dir, enemy.body.position, .49f);
+                float hit = halfSize == Vector2.zero
+                    ? HitDistance(from, dir, enemy.body.position, .49f)
+                    : ProjectileHit(from, dir, enemy.body.position, halfSize);
                 if (hit > distance) continue;
                 nearest = enemy;
                 distance = hit;
