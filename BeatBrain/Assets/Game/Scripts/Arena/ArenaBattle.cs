@@ -138,18 +138,23 @@ namespace BeatBrain
         int rounds = Magazine, shells = Shells;
         public int LeftAmmo { get; private set; } = PistolSize;
         public int RightAmmo { get; private set; } = PistolSize;
-        public bool DualLoadout { get; private set; }
+        const int GrenadeSize = 12;
+        int grenades = GrenadeSize;
+        public WeaponKind Primary { get; private set; } = WeaponKind.MachineGun;
+        public bool DualLoadout => Primary == WeaponKind.DualPistols;
+        public bool Launcher => !Shotgun && !Unarmed && Primary == WeaponKind.Grenade;
+        public bool Boomerang => !Shotgun && !Unarmed && Primary == WeaponKind.Boomerang;
+        public bool Empowered { get; set; }
         public bool Dual => DualLoadout && !Shotgun && !Unarmed;
-        WeaponKind Primary => DualLoadout ? WeaponKind.DualPistols : WeaponKind.MachineGun;
-        public void SelectPrimary(bool dual)
+        public void SelectPrimary(WeaponKind kind)
         {
             if (!hasGun) return;
-            DualLoadout = dual;
+            Primary = kind;
             Shotgun = false;
         }
         public bool Shotgun { get; private set; }
-        public int Capacity => Shotgun ? Shells : Dual ? 2 * PistolSize : Magazine;
-        public int Ammo => Shotgun ? shells : Dual ? LeftAmmo + RightAmmo : rounds;
+        public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Boomerang ? 1 : Dual ? 2 * PistolSize : Magazine;
+        public int Ammo => Shotgun ? shells : Launcher ? grenades : Boomerang ? 1 : Dual ? LeftAmmo + RightAmmo : rounds;
         public bool HasPickup
         {
             get
@@ -165,7 +170,8 @@ namespace BeatBrain
             {
                 case WeaponKind.DualPistols when hasGun || !DualLoadout: return LeftAmmo == 0 || RightAmmo == 0
                     ? (LeftAmmo == 0 ? PistolSize : 0) + (RightAmmo == 0 ? PistolSize : 0) : 12;
-                case WeaponKind.MachineGun when hasGun || DualLoadout: return rounds == 0 ? Magazine : Magazine / 4;
+                case WeaponKind.Grenade when hasGun || Primary != kind: return grenades == 0 ? GrenadeSize : 3;
+                case WeaponKind.MachineGun when hasGun || Primary != kind: return rounds == 0 ? Magazine : Magazine / 4;
                 case WeaponKind.Shotgun when hasShotgun: return shells == 0 ? Shells : Shells / 4;
                 default: return 0;
             }
@@ -184,7 +190,9 @@ namespace BeatBrain
         {
             world = arena;
             limits = walls - Vector2.one * .65f;
-            pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun), MakePickup(WeaponKind.DualPistols) };
+            pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun), MakePickup(WeaponKind.DualPistols),
+                MakePickup(WeaponKind.Grenade), MakePickup(WeaponKind.Boomerang) };
+
             auraTexture = MakeAuraTexture();
             auraSprite = Sprite.Create(auraTexture, new Rect(0, 0, auraTexture.width, auraTexture.height),
                 new Vector2(.5f, .5f), auraTexture.width, 0, SpriteMeshType.FullRect);
@@ -332,7 +340,7 @@ namespace BeatBrain
         WeaponPickup MakePickup(WeaponKind kind)
         {
             bool shotgun = kind == WeaponKind.Shotgun;
-            int color = shotgun ? 0xFF9235 : kind == WeaponKind.DualPistols ? 0xFF77C8 : 0x59F5D1;
+            int color = kind == WeaponKind.Grenade ? 0xFFD04B : kind == WeaponKind.Boomerang ? 0x75BFFF : shotgun ? 0xFF9235 : kind == WeaponKind.DualPistols ? 0xFF77C8 : 0x59F5D1;
             var pickup = new GameObject(kind + " pickup").transform;
             pickup.SetParent(root, false);
             world.Box(pickup, "Frame", 0, 0, 1.24f, .82f, color, 4);
@@ -400,7 +408,10 @@ namespace BeatBrain
             Shotgun = false;
             rounds = Magazine;
             shells = Shells;
-            DualLoadout = false;
+            Primary = WeaponKind.MachineGun;
+            grenades = GrenadeSize;
+            Empowered = false;
+            foreach (var f in flights) if (f != null) f.body.gameObject.SetActive(false);
             LeftAmmo = RightAmmo = PistolSize;
             pendingBeat = -1;
             portal.gameObject.SetActive(false);
@@ -428,6 +439,7 @@ namespace BeatBrain
         {
             if (Ammo <= 0) return;
             if (Shotgun) shells--;
+            else if (Launcher) grenades--;
             else rounds--;
             if (Ammo > 0) return;
             DropCase(hero, Shotgun ? WeaponKind.Shotgun : Primary);
@@ -496,7 +508,14 @@ namespace BeatBrain
             {
                 case WeaponKind.MachineGun:
                     rounds = reward > 0 ? rounds + reward : (rounds == 0 ? Magazine : rounds);
-                    if (!DualLoadout) hasGun = true;
+                    if (Primary == item.kind) hasGun = true;
+                    break;
+                case WeaponKind.Grenade:
+                    grenades = reward > 0 ? grenades + reward : (grenades == 0 ? GrenadeSize : grenades);
+                    if (Primary == item.kind) hasGun = true;
+                    break;
+                case WeaponKind.Boomerang:
+                    if (Primary == item.kind) hasGun = true;
                     break;
                 case WeaponKind.DualPistols:
                     if (reward == 12) { LeftAmmo += 6; RightAmmo += 6; }
@@ -689,7 +708,7 @@ namespace BeatBrain
 
             // One alternating supply per wave after the opening wave, even with full magazines.
             if (beat >= 0 && current / WaveBeats > beat / WaveBeats)
-                DropCase(hero, current / WaveBeats % 2 == 1 ? Primary : WeaponKind.Shotgun);
+                DropCase(hero, current / WaveBeats % 2 == 1 && Primary != WeaponKind.Boomerang ? Primary : WeaponKind.Shotgun);
             beat = current;
             int next = IndexAt(current + 1);
             pendingBeat = next >= 0 && enemies[next].hp == 0 ? current + 1 : -1;
@@ -730,6 +749,120 @@ namespace BeatBrain
                 if (delta.sqrMagnitude <= enemy.Radius * enemy.Radius) return true;
             }
             return false;
+        }
+
+        sealed class Flight
+        {
+            public Transform body, blade, shell, ring;
+            public Vector2 start, turn;
+            public double launch;
+            public float duration, radius;
+            public int damage;
+            public bool returning;
+            public readonly HashSet<int> hits = new HashSet<int>();
+        }
+
+        readonly Flight[] flights = new Flight[16];
+        int flightIndex;
+
+        Flight MakeFlight()
+        {
+            var f = new Flight { body = new GameObject("Special shot").transform };
+            f.body.SetParent(root, false);
+            f.blade = world.MakeBlade(f.body);
+            f.shell = world.Box(f.body, "Grenade", 0, 0, .45f, .29f, 0xFFD04B, 9);
+            f.ring = Ring("Blast", 1, 24, 0xFFCA64);
+            f.ring.SetParent(f.body, false);
+            return f;
+        }
+
+        public void FireSpecial(Vector2 origin, Vector2 dir, float distance, float duration,
+            int damage, bool perfect, bool echo)
+        {
+            var f = flights[flightIndex] ??= MakeFlight();
+            flightIndex = (flightIndex + 1) % flights.Length;
+            f.start = origin;
+            f.launch = AudioSettings.dspTime;
+            f.returning = false;
+            f.hits.Clear();
+            f.body.position = origin;
+            f.body.gameObject.SetActive(true);
+            f.blade.gameObject.SetActive(Boomerang);
+            f.shell.gameObject.SetActive(Launcher);
+            f.ring.gameObject.SetActive(false);
+            f.radius = Launcher ? (perfect ? 3.3f : 2.2f) : 0;
+            f.damage = damage * (Launcher ? 3 : Empowered ? 2 : 1) * (echo ? 2 : 1);
+            if (Boomerang) Empowered = false;
+            float range = Launcher ? Mathf.Max(.5f, distance) : 9f;
+            if (dir.x != 0) range = Mathf.Min(range, ((limits.x + .65f) * Mathf.Sign(dir.x) - origin.x) / dir.x);
+            if (dir.y != 0) range = Mathf.Min(range, ((limits.y + .65f) * Mathf.Sign(dir.y) - origin.y) / dir.y);
+            range = Mathf.Max(.15f, range);
+            f.turn = origin + dir * range;
+            f.duration = Launcher ? range / 17f : Mathf.Max(.05f, duration);
+        }
+
+        void SweepBlade(Flight f, Vector2 to)
+        {
+            Vector2 from = f.body.position;
+            Vector2 travel = to - from;
+            if (travel.sqrMagnitude > .000001f)
+                Hit(from, travel.normalized, travel.magnitude, f.damage, new Vector2(.27f, .27f), f.hits);
+            f.body.position = to;
+        }
+
+        public void StepFlights(Vector2 hero)
+        {
+            foreach (var f in flights)
+            {
+                if (f == null || !f.body.gameObject.activeSelf) continue;
+                float age = (float)(AudioSettings.dspTime - f.launch);
+                if (f.ring.gameObject.activeSelf)
+                {
+                    if (age >= .16f) f.body.gameObject.SetActive(false);
+                    else f.ring.localScale = Vector3.one * f.radius * Mathf.Lerp(.35f, 1, age / .16f);
+                    continue;
+                }
+                float t = Mathf.Clamp01(age / f.duration);
+                if (f.radius == 0)
+                {
+                    f.blade.localRotation = Quaternion.Euler(0, 0, age * 920);
+                    if (t >= .5f && !f.returning)
+                    {
+                        SweepBlade(f, f.turn);
+                        f.returning = true;
+                        f.hits.Clear();
+                    }
+                    SweepBlade(f, f.returning ? Vector2.Lerp(f.turn, hero, 2 * t - 1) :
+                        Vector2.Lerp(f.start, f.turn, 2 * t));
+                    if (t >= 1) f.body.gameObject.SetActive(false);
+                    continue;
+                }
+
+                Vector2 from = f.body.position;
+                Vector2 travel = Vector2.Lerp(f.start, f.turn, t) - from;
+                Vector2 dir = travel.normalized;
+                float distance = travel.magnitude;
+                bool explode = t >= 1;
+                foreach (var enemy in enemies)
+                {
+                    if (enemy.hp <= 0) continue;
+                    float hit = HitDistance(from, dir, enemy.body.position, enemy.Radius + .16f);
+                    if (hit > distance) continue;
+                    distance = hit;
+                    explode = true;
+                }
+                Vector2 point = from + dir * distance;
+                f.body.position = point;
+                if (!explode) continue;
+                // Direct contact only triggers the blast. It does not deal an extra hit.
+                foreach (var enemy in enemies)
+                    if (enemy.hp > 0 && Vector2.Distance(point, enemy.body.position) <= f.radius + enemy.Radius)
+                        DamageEnemy(enemy, f.damage);
+                f.shell.gameObject.SetActive(false);
+                f.ring.localScale = Vector3.one * f.radius * .35f;
+                f.ring.gameObject.SetActive(true);
+                f.launch = AudioSettings.dspTime;
+            }
         }
 
         public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,

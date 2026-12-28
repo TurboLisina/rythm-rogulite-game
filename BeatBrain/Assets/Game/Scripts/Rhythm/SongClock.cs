@@ -24,12 +24,19 @@ namespace BeatBrain
         int nextNote, combo;
         readonly NoteInput[] inputs = new NoteInput[32];
         int plannedTo = -1, pistolIndex;
+        readonly int[] hidden = new int[32], catchFrom = new int[32];
+        int specialIndex, throwSlot = -1, launchedSlot = -1;
+        PrototypeArena.WeaponKind? lastSpecial;
 
         internal NoteInput InputFor(int slot) => inputs[slot % inputs.Length];
 
         void ResetInputPlan()
         {
-            pistolIndex = 0;
+            pistolIndex = specialIndex = 0;
+            lastSpecial = null;
+            throwSlot = launchedSlot = -1;
+            Array.Fill(hidden, -1);
+            Array.Fill(catchFrom, -1);
             plannedTo = Math.Max(firstSlot, SlotAt(SongTime - delay - Window)) - 1;
             Array.Clear(inputs, 0, inputs.Length);
         }
@@ -42,10 +49,36 @@ namespace BeatBrain
                 int slot = ++plannedTo;
                 int index = slot % inputs.Length;
                 inputs[index] = NoteInput.Any;
-                if (!arena.Battle.Dual || !Note(slot, out _) || IsHold(slot) || IsHold(slot - BeatMap.Slots)) continue;
+                hidden[index] = catchFrom[index] = -1;
+                if (!RawNote(slot, out _) || IsHold(slot) || IsHold(slot - BeatMap.Slots)) continue;
+                var battle = arena.Battle;
+                if (battle.Launcher || battle.Boomerang)
+                {
+                    if (lastSpecial != battle.Primary) specialIndex = 0;
+                    lastSpecial = battle.Primary;
+                    // Count mapped events, including subdivisions, never elapsed beats or clicks.
+                    int phase = specialIndex++ % 4;
+                    if ((phase & 1) != 0) hidden[index] = slot;
+                    else if (battle.Boomerang)
+                    {
+                        if (phase == 0)
+                        {
+                            inputs[index] = NoteInput.Left;
+                            throwSlot = slot;
+                        }
+                        else
+                        {
+                            inputs[index] = NoteInput.Right;
+                            catchFrom[index] = throwSlot;
+                        }
+                    }
+                    continue;
+                }
+                lastSpecial = null;
+                if (!battle.Dual) continue;
                 if (arena.Battle.LeftAmmo == 0) inputs[index] = NoteInput.Right;
                 else if (arena.Battle.RightAmmo == 0) inputs[index] = NoteInput.Left;
-                else inputs[index] = pistolIndex++ % 2 == 0 ? NoteInput.Left : NoteInput.Right;
+                else inputs[index] = pistolIndex++ % 2 == 0 ? NoteInput.Right : NoteInput.Left;
             }
         }
 
@@ -640,9 +673,14 @@ namespace BeatBrain
                 FinishHold(SongTime - delay, true);
             var wheel = Mouse.current;
             if (arena.Battle.Active && !calibrating && !listening && k != null &&
-                (k.digit1Key.wasPressedThisFrame || k.digit3Key.wasPressedThisFrame))
+                (k.digit1Key.wasPressedThisFrame || k.digit3Key.wasPressedThisFrame ||
+                 k.digit4Key.wasPressedThisFrame || k.digit5Key.wasPressedThisFrame))
             {
-                arena.Battle.SelectPrimary(k.digit3Key.wasPressedThisFrame);
+                arena.Battle.SelectPrimary(k.digit5Key.wasPressedThisFrame ? PrototypeArena.WeaponKind.Boomerang :
+                    k.digit4Key.wasPressedThisFrame ? PrototypeArena.WeaponKind.Grenade :
+                    k.digit3Key.wasPressedThisFrame ? PrototypeArena.WeaponKind.DualPistols : PrototypeArena.WeaponKind.MachineGun);
+                if (arena.Battle.Launcher) Notify("Гранатомёт · Perfect увеличивает радиус");
+                if (arena.Battle.Boomerang) Notify("ЛКМ бросить · ПКМ поймать и усилить");
                 if (arena.Battle.Dual) Notify("Голубая ЛКМ · Оранжевая ПКМ");
                 arena.RefreshWeapon();
                 if (heldButton != null && arena.Battle.Ammo == 0) heldButton = null;
@@ -690,7 +728,7 @@ namespace BeatBrain
             // Skip overdue ticks after a frame hitch instead of playing a burst.
             while (next < endSlot && SlotTime(next) <= now + TickAhead)
             {
-                if ((!track || overlay || listening) && Note(next, out double beat) && beat > now)
+                if ((!track || overlay || listening) && RawNote(next, out double beat) && beat > now)
                     ticks[(track ? next : next / BeatMap.Slots) % ticks.Length].PlayScheduled(start + beat);
                 next++;
             }
@@ -706,7 +744,24 @@ namespace BeatBrain
             battleResult = won;
         }
 
-        internal bool Note(int slot, out double time)
+        internal bool Note(int slot, out double time) =>
+            RawNote(slot, out time) && hidden[slot % inputs.Length] != slot;
+
+        internal bool LockedCatch(int slot, double now)
+        {
+            int source = catchFrom[slot % inputs.Length];
+            return source >= 0 && source != launchedSlot && now > SlotTime(source) + Window;
+        }
+
+        float ReturnTime(int slot, double now)
+        {
+            int count = 0;
+            for (int i = slot + 1; i < endSlot && i <= slot + 16 * BeatMap.Slots; i++)
+                if (RawNote(i, out double t) && ++count == 2) return (float)(t - now);
+            return (float)(2 * Period);
+        }
+
+        bool RawNote(int slot, out double time)
         {
             time = SlotTime(slot);
             if (slot < firstSlot || slot >= endSlot) return false;
@@ -719,7 +774,7 @@ namespace BeatBrain
         {
             int beat = (int)Math.Round((now - GridOffset) / Period);
             int slot = beat * BeatMap.Slots;
-            if (slot <= lastDash || !Note(slot, out double time) || Math.Abs(time - now) > Window) return;
+            if (slot <= lastDash || !RawNote(slot, out double time) || Math.Abs(time - now) > Window) return;
             if (!arena.Battle.TryDash(beat - battleStart)) return;
             lastDash = slot;
             arena.Dash();
@@ -752,6 +807,16 @@ namespace BeatBrain
 
         void ShowTiming(double now, bool dash, bool empty, bool manual, InputControl button, int release = -1)
         {
+            PlanThrough(SlotAt(now + RhythmLane.Preview(compactLane)));
+            if (dash)
+            {
+                int beatSlot = (int)Math.Round((now - GridOffset) / Period) * BeatMap.Slots;
+                if (beatSlot >= 0 && hidden[beatSlot % inputs.Length] == beatSlot)
+                {
+                    DashWithoutGrade(now);
+                    return;
+                }
+            }
             int center = Math.Max(0, SlotAt(now));
             double nearest = double.PositiveInfinity;
             int chosen = -1;
@@ -776,6 +841,11 @@ namespace BeatBrain
             }
             PrepareHold(chosen);
             PlanThrough(chosen);
+            if (!releasing && hidden[chosen % inputs.Length] == chosen)
+            {
+                if (manual) arena.ThrowWeapon(ThrowGrade.Miss);
+                return;
+            }
             if (!releasing && IsHold(chosen - BeatMap.Slots))
             {
                 // A tail is never a separate attack, even if the head was skipped.
@@ -791,6 +861,9 @@ namespace BeatBrain
             bool inWindow = error <= Window * 1000;
             bool paired = Played(chosen);
             NoteInput input = InputFor(chosen);
+            int source = catchFrom[chosen % inputs.Length];
+            bool catching = source >= 0 && !manual && !empty && !dash && !releasing;
+            if (catching && source != launchedSlot) return;
             if (dash)
             {
                 if (!inWindow || chosen <= lastDash || (paired && chosen != lastShot)) return;
@@ -837,7 +910,7 @@ namespace BeatBrain
                 boostUntil = now + BoostDuration;
                 // Anchor the half-beat cadence to the triggering note, including offbeats.
                 double step = Period * BoostStride / BeatMap.Slots;
-                boostSlot = dash ? chosen : chosen + BoostStride;
+                boostSlot = dash || catching ? chosen : chosen + BoostStride;
                 boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(BoostDuration / step - 1e-9);
             }
             bool holdHead = !dash && !manual && !empty && !releasing && !activate &&
@@ -854,6 +927,16 @@ namespace BeatBrain
             {
                 if (empty && !manual) dryFire.Play();
                 if (manual || empty) arena.ThrowWeapon(perfect ? ThrowGrade.Perfect : inWindow ? ThrowGrade.Great : ThrowGrade.Miss);
+                else if (catching)
+                {
+                    if (inWindow) arena.Battle.Empowered = true;
+                }
+                else if (arena.Battle.Boomerang)
+                {
+                    launchedSlot = chosen;
+                    arena.Fire(activate ? 15 : damage, activate ? Color.cyan : color, activate || perfect,
+                        freeShot: activate, flightTime: ReturnTime(chosen, now));
+                }
                 else if (releasing && shotgunCharge && arena.Battle.Shotgun)
                     arena.Fire(damage, color, perfect, freeShot: activate, charged: true);
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);

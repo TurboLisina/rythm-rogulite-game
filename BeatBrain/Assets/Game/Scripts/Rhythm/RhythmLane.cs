@@ -118,7 +118,7 @@ namespace BeatBrain
                 float distance = target + Speed * (float)Math.Max(0, left) * scale;
                 float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04));
                 float alpha = fadeIn * (nearest ? 1f : overhead ? .74f : .58f);
-                bool spent = clock.Played(slot);
+                bool spent = clock.Played(slot) || clock.LockedCatch(slot, now);
                 NoteInput action = hold ? NoteInput.Any : clock.InputFor(slot);
                 Color note = hold ? HoldColor : NoteColor(action);
                 if (hold)
