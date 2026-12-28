@@ -120,7 +120,7 @@ namespace BeatBrain
             int reserve = Mathf.Max(0, battle.Ammo - battle.Capacity);
             string status = battle.Unarmed ? "Ближний бой" : empty ? "ЛКМ  БРОСОК" :
                 battle.Boomerang ? (battle.Empowered ? "УРОН ×2" : "ЛКМ / ПКМ") :
-                battle.Dual ? $"Л {battle.LeftAmmo}  П {battle.RightAmmo}" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
+                battle.InfiniteAmmo ? "∞" : battle.Dual ? $"Л {battle.LeftAmmo}  П {battle.RightAmmo}" : reserve > 0 ? $"{battle.Capacity} + {reserve}" : $"{battle.Ammo} / {battle.Capacity}";
             Label(138, y + 5, 116, 19, boosted ? "БОГ BPM" : weapon, 12,
                 boosted ? RhythmLane.BoostBlue : empty ? Gold : Muted);
             Label(138, y + 22, 118, 29, boosted ? $"∞  {Mathf.CeilToInt((float)boostLeft * 10) / 10f:0.0} с" : status,
@@ -153,7 +153,33 @@ namespace BeatBrain
             for (int i = 0; i < ArenaBattle.WaveBeats; i++)
                 Fill(right + 12 + i * 9, 102, 6, 3, i < battle.BeatsLeft ? Gold : Panel);
 
-            // Two small chevrons under the player, independent of the aim reticle.
+            if (battle.BossIncoming || battle.BossAlive)
+            {
+                float w = Mathf.Min(330, width - 48);
+                float leftEdge = (width - w) / 2;
+                float top = width < 890 ? height - 61 : 14;
+                Color tint = battle.BossCharging ? Pink : Gold;
+                Fill(leftEdge, top, w, 46, Ink);
+                string title = battle.BossIncoming ? "ГРОМКОГОВОРИТЕЛЬ   /   ВЫХОД" :
+                    battle.BossCharging ? "ГРОМКОГОВОРИТЕЛЬ   /   ВОЛНА!" : "ГРОМКОГОВОРИТЕЛЬ";
+                Label(leftEdge + 12, top + 3, w - 24, 24, title, 13, tint);
+                if (battle.BossAlive)
+                {
+                    Label(leftEdge + w - 70, top + 3, 58, 24, battle.BossHP.ToString(), 14, White, TextAnchor.MiddleRight);
+                    Fill(leftEdge + 12, top + 30, w - 24, 6, Panel);
+                    Fill(leftEdge + 12, top + 30, (w - 24) * battle.BossHP / battle.BossMaxHP, 6, tint);
+                }
+                Vector2 boss = ScreenPoint(view, battle.BossPosition, scale);
+                if (boss.x < 0 || boss.y < 0 || boss.x > width || boss.y > height)
+                {
+                    float bx = Mathf.Clamp(boss.x, 33, width - 33);
+                    float by = Mathf.Clamp(boss.y, 13, height - 13);
+                    Fill(bx - 30, by - 11, 60, 22, Ink);
+                    Label(bx - 30, by - 11, 60, 22, "БОСС", 12, tint, TextAnchor.MiddleCenter);
+                }
+            }
+
+            // Dash charges under the player.
             Vector2 hero = ScreenPoint(view, player.position, scale);
             float py = Mathf.Min(height - 14, hero.y + Screen.height / scale * .054f);
             for (int i = 0; i < battle.MaxDashes; i++)
@@ -275,7 +301,7 @@ namespace BeatBrain
             return picked;
         }
 
-        public void Results(bool won, int hp, int kills, int damage, RunBuild build, string track)
+        public void Results(bool won, int hp, int kills, int damage, RunBuild build, string bossResult, string track)
         {
             var saved = GUI.matrix;
             Color previous = GUI.color;
@@ -315,6 +341,7 @@ namespace BeatBrain
             Row(279, 228, "Всего оценок", total, Muted);
             Row(279, 260, "Получено урона", damage, Muted);
             Row(28, 286, "Бог BPM", activations, Gold);
+            Label(279, 286, 223, 29, bossResult, 15, Gold);
             Fill(28, 316, 476, 1, Panel);
             Label(0, 317, 532, 28, next ? "ENTER    Выбрать улучшение" : "ENTER    Новый забег", 17, accent, TextAnchor.MiddleCenter);
             Label(0, 348, 532, 24, next ? "Следующая арена      ENTER   тот же трек      F2   80 BPM      F9   CMH" : "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);

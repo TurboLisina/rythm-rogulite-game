@@ -7,8 +7,9 @@ namespace BeatBrain
     [RequireComponent(typeof(Camera))]
     public sealed class PrototypeArena : MonoBehaviour
     {
-        const int HalfWidth = 18;
-        const int HalfHeight = 12;
+        internal const float ArenaScale = 1.15f;
+        const float HalfWidth = 18 * ArenaScale;
+        const float HalfHeight = 12 * ArenaScale;
         const float Speed = 6f;
         const float DashDuration = .12f;
         const float DashDistance = 3f;
@@ -125,20 +126,20 @@ namespace BeatBrain
         void BuildRoom()
         {
             var room = new GameObject("Arena").transform;
-            Box(room, "Floor", 0, 0, 36, 24, 0x101126, -5);
-            for (int x = -16; x <= 16; x += 2)
-                Box(room, "Grid", x, 0, .03f, 24, 0x21203E, -4);
-            for (int y = -10; y <= 10; y += 2)
-                Box(room, "Grid", 0, y, 36, .03f, 0x21203E, -4);
+            Box(room, "Floor", 0, 0, HalfWidth * 2, HalfHeight * 2, 0x101126, -5);
+            for (int x = -20; x < HalfWidth; x += 2)
+                Box(room, "Grid", x, 0, .03f, HalfHeight * 2, 0x21203E, -4);
+            for (int y = -12; y < HalfHeight; y += 2)
+                Box(room, "Grid", 0, y, HalfWidth * 2, .03f, 0x21203E, -4);
 
             for (int side = -1; side <= 1; side += 2)
             {
-                Box(room, "Wall", side * (HalfWidth + .5f), 0, 1, 26, 0x583471, -2)
+                Box(room, "Wall", side * (HalfWidth + .5f), 0, 1, HalfHeight * 2 + 2, 0x583471, -2)
                     .gameObject.AddComponent<BoxCollider2D>();
-                Box(room, "Wall", 0, side * (HalfHeight + .5f), 36, 1, 0x583471, -2)
+                Box(room, "Wall", 0, side * (HalfHeight + .5f), HalfWidth * 2, 1, 0x583471, -2)
                     .gameObject.AddComponent<BoxCollider2D>();
-                Box(room, "Neon", side * HalfWidth, 0, .09f, 24, 0xFF488E, -1);
-                Box(room, "Neon", 0, side * HalfHeight, 36, .09f, 0xFF488E, -1);
+                Box(room, "Neon", side * HalfWidth, 0, .09f, HalfHeight * 2, 0xFF488E, -1);
+                Box(room, "Neon", 0, side * HalfHeight, HalfWidth * 2, .09f, 0xFF488E, -1);
                 for (int i = -3; i <= 3; i++)
                 {
                     Box(room, "Mark", side * 2, i * .25f, .22f, .08f, 0x735796, -3);
@@ -393,8 +394,8 @@ namespace BeatBrain
             }
             if (Battle.Dual)
             {
-                bool left = freeShot || ((input != NoteInput.Right || Battle.RightAmmo == 0) && Battle.LeftAmmo > 0);
-                bool right = freeShot || ((input == NoteInput.Right || !left) && Battle.RightAmmo > 0);
+                bool left = freeShot || ((input != NoteInput.Right || !Battle.RightLoaded) && Battle.LeftLoaded);
+                bool right = freeShot || ((input == NoteInput.Right || !left) && Battle.RightLoaded);
                 if (left || right)
                 {
                     if (Battle.Active && !freeShot && !save) Battle.SpendPistols(origin, left, right);

@@ -79,6 +79,13 @@ namespace BeatBrain
 
         void Place(int i, float x, float y, float w, float h)
         {
+            x *= PrototypeArena.ArenaScale;
+            y *= PrototypeArena.ArenaScale;
+            if (i < 4)
+            {
+                w *= PrototypeArena.ArenaScale;
+                h *= PrototypeArena.ArenaScale;
+            }
             boxes[i] = new Rect(x - w / 2, y - h / 2, w, h);
             bodies[i].position = new Vector3(x, y, 0);
             bodies[i].localScale = new Vector3(w, h, 1);

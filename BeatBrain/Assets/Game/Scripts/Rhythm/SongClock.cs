@@ -76,8 +76,8 @@ namespace BeatBrain
                 }
                 lastSpecial = null;
                 if (!battle.Dual) continue;
-                if (arena.Battle.LeftAmmo == 0) inputs[index] = NoteInput.Right;
-                else if (arena.Battle.RightAmmo == 0) inputs[index] = NoteInput.Left;
+                if (!arena.Battle.LeftLoaded) inputs[index] = NoteInput.Right;
+                else if (!arena.Battle.RightLoaded) inputs[index] = NoteInput.Left;
                 else inputs[index] = pistolIndex++ % 2 == 0 ? NoteInput.Right : NoteInput.Left;
             }
         }
@@ -191,6 +191,7 @@ namespace BeatBrain
             launch();
         }
         int finalKills, finalHealth;
+        string bossResult;
         double runPosition;
         int battleStart;
         double tapUntil;
@@ -614,6 +615,13 @@ namespace BeatBrain
                     }
                     return;
                 }
+                if (k.f11Key.wasPressedThisFrame)
+                {
+                    arena.Battle.InfiniteAmmo = !arena.Battle.InfiniteAmmo;
+                    Notify(arena.Battle.InfiniteAmmo ? "Патроны ∞" : "Расход патронов включён");
+                }
+                if (arena.Battle.Active && k.f12Key.wasPressedThisFrame)
+                    arena.Battle.CallSpeaker();
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
                 if (k.f6Key.wasPressedThisFrame) debug = !debug;
                 if (k.f7Key.wasPressedThisFrame)
@@ -709,8 +717,9 @@ namespace BeatBrain
             }
             if (arena.Battle.Active && now - delay < endTime)
             {
-                int beat = (int)Math.Floor((now - delay - GridOffset) / Period);
-                arena.Battle.Step(beat - battleStart, arena.Position, arena.Invulnerable);
+                double liveBeat = (now - delay - GridOffset) / Period - battleStart;
+                int totalBeats = track ? (int)Math.Ceiling((endTime - GridOffset) / Period - 1e-6) - battleStart : 0;
+                arena.Battle.Step(liveBeat, totalBeats, arena.Position, arena.Invulnerable);
                 if (arena.Battle.Health == 0)
                 {
                     FinishBattle(false);
@@ -739,6 +748,7 @@ namespace BeatBrain
             finalKills = arena.Battle.Kills;
             finalHealth = arena.Battle.Health;
             finalDamage = arena.Battle.DamageTaken;
+            bossResult = !arena.Battle.BossAppeared ? "" : arena.Battle.BossAlive ? "Босс выжил" : "Босс побеждён";
             StopRun();
             arena.FreezeAfterBattle();
             battleResult = won;
@@ -992,7 +1002,7 @@ namespace BeatBrain
             double now = SongTime - delay;
             if (battleResult.HasValue)
             {
-                hud.Results(battleResult.Value, finalHealth, finalKills, finalDamage, arena.Battle.Build,
+                hud.Results(battleResult.Value, finalHealth, finalKills, finalDamage, arena.Battle.Build, bossResult,
                     cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
                 return;
             }

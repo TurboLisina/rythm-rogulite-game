@@ -33,7 +33,7 @@ namespace BeatBrain
 
     internal enum ThrowGrade { Miss, Great, Perfect }
 
-    internal sealed class ArenaBattle
+    internal sealed partial class ArenaBattle
     {
         sealed class Enemy
         {
@@ -42,7 +42,8 @@ namespace BeatBrain
             public Transform warning, countdown, laser, boostedMark;
             public float burstUntil;
             public int hp, maxHp, spawnId;
-            public float Radius => tank ? .78f : .435f;
+            public bool reserved, boss;
+            public float Radius => boss ? .82f : tank ? .78f : .435f;
             public float attackAt;
             public Vector2 lockedAim;
             // Keep separation checks in managed code even in a full arena.
@@ -109,7 +110,10 @@ namespace BeatBrain
         readonly Transform danger, pulse;
         readonly List<Transform> portals = new List<Transform>();
         int pendingCount;
-        readonly Enemy[] enemies = new Enemy[FirstHunter + MaxLiving];
+        const int BossSlot = FirstHunter + MaxLiving;
+        readonly Enemy[] enemies = new Enemy[BossSlot + 1];
+        readonly Enemy[] pending = new Enemy[MaxLiving];
+        int hunterPhase, supportPhase;
         readonly Bolt[] bolts = new Bolt[144];
         readonly Vector2 limits;
         int boltIndex, beat, cycle, nextSpawnId;
@@ -163,7 +167,10 @@ namespace BeatBrain
         }
         public bool Shotgun { get; private set; }
         public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Boomerang ? 1 : Dual ? 2 * PistolSize : Magazine;
-        public int Ammo => Shotgun ? shells : Launcher ? grenades : Boomerang ? 1 : Dual ? LeftAmmo + RightAmmo : rounds;
+        public bool InfiniteAmmo { get; set; } = true;
+        public bool LeftLoaded => InfiniteAmmo || LeftAmmo > 0;
+        public bool RightLoaded => InfiniteAmmo || RightAmmo > 0;
+        public int Ammo => InfiniteAmmo && !Unarmed ? Capacity : Shotgun ? shells : Launcher ? grenades : Boomerang ? 1 : Dual ? LeftAmmo + RightAmmo : rounds;
         public bool HasPickup
         {
             get
@@ -215,7 +222,8 @@ namespace BeatBrain
             auraTexture = MakeAuraTexture();
             auraSprite = Sprite.Create(auraTexture, new Rect(0, 0, auraTexture.width, auraTexture.height),
                 new Vector2(.5f, .5f), auraTexture.width, 0, SpriteMeshType.FullRect);
-            for (int i = 0; i < enemies.Length; i++)
+            CreateSpeaker();
+            for (int i = 0; i < BossSlot; i++)
             {
                 bool ranged = i >= FirstGunner && i < FirstHunter;
                 bool sniper = i == SniperSlot;
@@ -432,7 +440,9 @@ namespace BeatBrain
             Empowered = false;
             foreach (var f in flights) if (f != null) f.body.gameObject.SetActive(false);
             LeftAmmo = RightAmmo = PistolSize;
-            pendingCount = 0;
+            ResetSpeaker();
+            hunterPhase = supportPhase = pendingCount = 0;
+            foreach (var e in enemies) e.reserved = false;
             foreach (var portal in portals) portal.gameObject.SetActive(false);
             HideSlam();
             HideAura();
@@ -457,7 +467,7 @@ namespace BeatBrain
 
         public void SpendRound(Vector2 hero)
         {
-            if (Ammo <= 0) return;
+            if (InfiniteAmmo || Ammo <= 0) return;
             if (Shotgun) shells--;
             else if (Launcher) grenades--;
             else rounds--;
@@ -467,6 +477,7 @@ namespace BeatBrain
 
         public void SpendPistols(Vector2 hero, bool left, bool right)
         {
+            if (InfiniteAmmo) return;
             if (left && LeftAmmo > 0) LeftAmmo--;
             if (right && RightAmmo > 0) RightAmmo--;
             if (LeftAmmo == 0 || RightAmmo == 0) DropCase(hero, WeaponKind.DualPistols);
@@ -741,7 +752,7 @@ namespace BeatBrain
         Enemy FreeEnemy(int first, int end)
         {
             for (int i = first; i < end; i++)
-                if (enemies[i].hp == 0) return enemies[i];
+                if (enemies[i].hp == 0 && !enemies[i].reserved) return enemies[i];
             return null;
         }
 
@@ -759,18 +770,30 @@ namespace BeatBrain
                 if (order / 2 < gunners || wave == 0)
                     chosen = FreeEnemy(FirstGunner, FirstGunner + gunners);
             }
-            return chosen ?? FreeEnemy(FirstHunter, enemies.Length);
+            if (chosen != null) return chosen;
+            // Each third hunter slot, including fallbacks for occupied specialist slots.
+            hunterPhase = (hunterPhase + 1) % 3;
+            return hunterPhase == 1 ? FreeEnemy(FirstHunter, BossSlot) : null;
         }
 
         void PreparePortals(int at, Vector2 hero)
         {
             int wave = at / WaveBeats, local = at % WaveBeats;
             int arrivals = ArrivalsBefore(wave, local + 1) - ArrivalsBefore(wave, local);
-            int room = MaxLiving;
+            int room = MaxLiving - (BossAppeared ? 0 : 1);
             foreach (var e in enemies)
                 if (e.hp > 0) room--;
             // Discard overflow instead of banking a burst for the next kill.
-            int count = Mathf.Clamp(arrivals, 0, Mathf.Max(0, room));
+            int count = 0;
+            int first = ArrivalsBefore(wave, local);
+            for (int j = 0; j < arrivals && count < room; j++)
+            {
+                Enemy next = Reinforcement(wave, first + j);
+                if (next == null) continue;
+                if (BossAlive && supportPhase++ % 2 != 0) continue;
+                next.reserved = true;
+                pending[count++] = next;
+            }
             for (int i = count; i < pendingCount; i++) portals[i].gameObject.SetActive(false);
             for (int i = 0; i < count; i++)
             {
@@ -793,12 +816,11 @@ namespace BeatBrain
         void AdvanceWave(int current, Vector2 hero)
         {
             int wave = current / WaveBeats;
-            int order = ArrivalsBefore(wave, current % WaveBeats);
             if (current == 0) PreparePortals(0, hero);
             for (int i = 0; i < pendingCount; i++)
             {
-                Enemy enemy = Reinforcement(wave, order + i);
-                if (enemy == null) break;
+                Enemy enemy = pending[i];
+                enemy.reserved = false;
                 enemy.spawnId = ++nextSpawnId;
                 ClearWarning(enemy);
                 enemy.Place(portals[i].position);
@@ -1017,6 +1039,7 @@ namespace BeatBrain
             Kills++;
             e.body.gameObject.SetActive(false);
             ClearWarning(e);
+            if (e.boss) StopPulse();
             if (e.tank) HideSlam();
             if (e == enemies[DjSlot]) HideAura();
             if (e.bomber) Detonate(e, true);
@@ -1182,15 +1205,18 @@ namespace BeatBrain
             HideSlam();
         }
 
-        public void Step(int currentBeat, Vector2 hero, bool immune)
+        public void Step(double songBeat, int totalBeats, Vector2 hero, bool immune)
         {
-            if (!Active || currentBeat < 0 || Health == 0) return;
+            if (!Active || songBeat < 0 || Health == 0) return;
+            int currentBeat = (int)songBeat;
+            SpeakerEntrance(currentBeat, totalBeats, hero);
             Recover(currentBeat);
             while (currentBeat > beat) AdvanceWave(beat + 1, hero);
             for (int i = 0; i < pendingCount; i++) portals[i].Rotate(0, 0, 100f * Time.deltaTime);
             float dt = Time.deltaTime;
             AdvanceThrows(dt);
             Layout.RouteTo(hero);
+            StepSpeaker(songBeat, hero, immune);
             Enemy dj = enemies[DjSlot];
             foreach (var enemy in enemies)
             {
@@ -1204,6 +1230,7 @@ namespace BeatBrain
                     }
                     continue;
                 }
+                if (enemy.boss) continue;
                 Vector2 pos = enemy.position;
                 Vector2 delta = hero - pos;
                 float distance = delta.magnitude;
