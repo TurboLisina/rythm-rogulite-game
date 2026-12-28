@@ -15,8 +15,8 @@ namespace BeatBrain
         const string DelayKey = "BeatBrain.DelayMs";
         double delay;
         bool calibrating, debug;
-        const string ReticleKey = "BeatBrain.Reticle";
-        bool reticle = true, usingReticle, hidCursor;
+        const string CompactLaneKey = "BeatBrain.CompactLane";
+        bool compactLane, usingReticle, hidCursor;
         Vector2 aimPoint;
         readonly TapCalibration calibration = new TapCalibration();
         int nextNote, combo;
@@ -119,7 +119,7 @@ namespace BeatBrain
 
         IEnumerator Start()
         {
-            reticle = PlayerPrefs.GetInt(ReticleKey, 1) != 0;
+            compactLane = PlayerPrefs.GetInt(CompactLaneKey, 0) != 0;
             delay = PlayerPrefs.GetInt(DelayKey, 0) / 1000.0;
             glowEnabled = PlayerPrefs.GetInt(GlowKey, 0) == 1;
             song = Source();
@@ -294,7 +294,7 @@ namespace BeatBrain
         void LateUpdate()
         {
             var mouse = Mouse.current;
-            if (!reticle || !playing || listening || calibrating || !Application.isFocused || mouse == null)
+            if (!playing || listening || calibrating || !Application.isFocused || mouse == null)
             {
                 RestoreCursor();
                 return;
@@ -434,10 +434,10 @@ namespace BeatBrain
                 if (k.f6Key.wasPressedThisFrame) debug = !debug;
                 if (k.f7Key.wasPressedThisFrame)
                 {
-                    reticle = !reticle;
-                    PlayerPrefs.SetInt(ReticleKey, reticle ? 1 : 0);
+                    compactLane = !compactLane;
+                    PlayerPrefs.SetInt(CompactLaneKey, compactLane ? 1 : 0);
                     PlayerPrefs.Save();
-                    Notify(reticle ? "F7   /   Reticle" : "F7   /   Lane");
+                    Notify(compactLane ? "F7   /   Short lane" : "F7   /   Standard lane");
                 }
                 if (k.f3Key.wasPressedThisFrame)
                 {
@@ -522,13 +522,6 @@ namespace BeatBrain
             time = SlotTime(slot);
             if (slot < firstSlot || slot >= endSlot) return false;
             return track ? time < endTime && map.Has(slot) : slot % BeatMap.Slots == 0;
-        }
-
-        internal double ApproachTime(int slot)
-        {
-            for (int i = slot - 1; i >= firstSlot && SlotTime(slot) - SlotTime(i) < .75; i--)
-                if (Note(i, out double previous)) return Math.Min(.68, SlotTime(slot) - previous - PerfectWindow);
-            return .68;
         }
 
         internal bool Played(int slot) => slot < nextNote;
@@ -656,7 +649,7 @@ namespace BeatBrain
             if (!nearHint && AudioSettings.dspTime < noticeUntil)
                 GUI.Box(new Rect(12, arena.Battle.Active ? Screen.height - 42 : 12, 295, 26), notice);
             else if (!arena.Battle.Active && !nearHint && !debug && (!track || !playing))
-                GUI.Box(new Rect(12, 12, 370, 26), $"{status}   /   F4 Sync   /   F6 Info   /   F7 View");
+                GUI.Box(new Rect(12, 12, 370, 26), $"{status}   /   F4 Sync   /   F6 Info   /   F7 Length");
             bool hidePanel = false;
             if (playing && !listening && player && view)
             {
@@ -670,23 +663,12 @@ namespace BeatBrain
                 }
                 if (usingReticle)
                 {
-                    Rect result = RhythmLane.DrawReticle(this, now, aimPoint);
+                    Rect result = RhythmLane.DrawReticle(this, now, aimPoint, compactLane);
                     if (!track && !arena.Battle.Active && !debug && now < BeatTime(4) && timing == null)
-                        GUI.Box(result, "Click when rings meet");
+                        GUI.Box(result, "Click when tips reach dot");
                     else
                         DrawTiming(now, result);
                     hidePanel = aimPoint.x < 550 && aimPoint.y < 320;
-                }
-                else
-                {
-                    Vector3 p = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
-                    float w = Mathf.Min(Screen.width - 16f, Mathf.Clamp(Screen.height * .23f, 160, 320));
-                    float x = Mathf.Clamp(p.x, w / 2 + 8, Screen.width - w / 2 - 8);
-                    float y = Mathf.Clamp(Screen.height - p.y, w * .10f + 40, Screen.height - w * .10f - 4);
-                    var lane = new Rect(x - w / 2, y - w * .10f, w, w * .20f);
-                    RhythmLane.Draw(this, now, lane);
-                    DrawTiming(now, new Rect(lane.x, lane.y - 35, w, 35));
-                    hidePanel = lane.x < 385 && lane.y < 170;
                 }
             }
             if (!debug || hidePanel || listening) return;

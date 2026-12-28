@@ -33,93 +33,75 @@ namespace BeatBrain
             GUI.color = previous;
         }
 
-        // The returned rectangle anchors feedback outside the largest approach ring.
-        public static Rect DrawReticle(SongClock clock, double now, Vector2 center)
+        public static Rect DrawReticle(SongClock clock, double now, Vector2 center, bool compact)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
             float scale = Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
-            float target = 30 * scale;
-            const double preview = .68;
-            float stroke = 5 * scale;
-            // First contact marks the early edge of Perfect; centerlines meet on the beat.
-            float speed = stroke / (float)SongClock.PerfectWindow;
-            float reach = target + speed * (float)preview;
+            float radius = 12 * scale;
+            DrawArc(center, radius, true);
+            DrawArc(center, radius, false);
 
-            void Ring(float radius, float thickness, Color tint)
-            {
-                // Unity draws the stroke inward; align its midpoint with the beat.
-                float outer = radius + thickness * .5f;
-                Pill(new Rect(center.x - outer, center.y - outer, 2 * outer, 2 * outer), tint, thickness);
-            }
-
-            Pill(new Rect(center.x - target, center.y - target, 2 * target, 2 * target),
-                new Color(0.03f, .05f, .10f, .24f), 0);
-            Ring(target, stroke + 3, Ink);
-            Ring(target, stroke, Color.white);
-
-            // One cue per interval. Hitting early must not start the next cue early.
+            // Both halves share one chart event. Shortening the lane keeps the same velocity.
+            double preview = compact ? .54 : .84;
             int first = Math.Max(0, clock.SlotAt(now - SongClock.PerfectWindow));
+            bool nearest = true;
             for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
             {
                 if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
                 double left = time - now;
                 if (left < -SongClock.PerfectWindow - 1e-9) continue;
-                double lead = clock.ApproachTime(slot);
-                if (left > lead) break;
 
-                float radius = target + (float)Math.Max(0, left) * speed;
+                float distance = (5 + 224 * (float)Math.Max(0, left)) * scale;
                 Color note = NoteColor(clock, slot);
-                note.a = Mathf.SmoothStep(0, 1, (float)((lead - left) / .070));
-                if (left > SongClock.PerfectWindow)
-                    Ring(radius, stroke + 2, new Color(0, 0, 0, .6f * note.a));
-                Ring(radius, stroke, note);
-                break;
+                note.a = Mathf.SmoothStep(0, 1, (float)((preview - left) / .08))
+                    * (nearest ? 1f : .58f);
+                Chevron(center, -distance, scale, note);
+                Chevron(center, distance, scale, note);
+                nearest = false;
             }
 
-            float dot = Mathf.Max(1.6f, 2 * scale);
+            float dot = Mathf.Max(1.4f, 1.8f * scale);
             Pill(new Rect(center.x - dot - 1, center.y - dot - 1, 2 * dot + 2, 2 * dot + 2), Ink, 0);
             Pill(new Rect(center.x - dot, center.y - dot, 2 * dot, 2 * dot), Color.white, 0);
             GUI.color = previous;
 
-            float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(218 * scale, 178, 300));
+            float w = Mathf.Min(Screen.width - 8, Mathf.Clamp(200 * scale, 178, 300));
             float x = Mathf.Clamp(center.x - w / 2, 4, Screen.width - w - 4);
-            float y = center.y + reach + 6;
-            if (y + 35 > Screen.height - 4) y = center.y - reach - 41;
-            return new Rect(x, Mathf.Max(4, y), w, 35);
+            float gap = radius + 10;
+            float y = center.y + gap;
+            if (y + 35 > Screen.height - 4) y = center.y - gap - 35;
+            return new Rect(x, y, w, 35);
         }
 
-        public static void Draw(SongClock clock, double now, Rect lane)
+        static void DrawArc(Vector2 center, float radius, bool top)
         {
-            Color previous = GUI.color;
-            GUI.color = Color.white;
-            float w = lane.width;
-            float d = w * .096f;
-            float target = lane.x + w * .18f;
-            float y = lane.center.y;
-            // Keep the scroll speed constant through transitions to double time.
-            float speed = w * Mathf.Max(.49f, .29f / (float)clock.Period);
-            Pill(lane, Ink, 0);
-            Pill(lane, new Color32(92, 102, 132, 255), 1.5f);
-            Pill(new Rect(target, y - 1, w * .72f, 2), new Color32(48, 56, 76, 255), 0);
-            Pill(Circle(target, d + 6), new Color32(40, 47, 66, 255), 0);
+            float outer = radius + 2;
+            float height = radius * .28f + 2;
+            float y = top ? -outer : outer - height;
+            GUI.BeginGroup(new Rect(center.x - outer, center.y + y, outer * 2, height));
+            Pill(new Rect(0, -y - outer, outer * 2, outer * 2), Ink, radius * .18f + 3);
+            Pill(new Rect(2, -y - radius, radius * 2, radius * 2), Color.white, radius * .18f);
+            GUI.EndGroup();
+        }
 
-            int start = Math.Max(0, clock.SlotAt(now - SongClock.Window));
-            for (int slot = start; slot < start + 28; slot++)
+        static void Chevron(Vector2 center, float offset, float scale, Color note)
+        {
+            Vector2 tip = new Vector2(center.x + offset, center.y);
+            Matrix4x4 saved = GUI.matrix;
+            Color shadow = new Color(0, 0, 0, .85f * note.a);
+            float angle = offset < 0 ? 135 : 45;
+            for (int layer = 0; layer < 2; layer++)
             {
-                if (clock.Played(slot) || !clock.Note(slot, out double time)) continue;
-                double remaining = time - now;
-                if (remaining < -SongClock.Window - 1e-9) continue;
-                float x = target + (float)remaining * speed;
-                if (x > lane.xMax - d * .7f) break;
-                bool extra = slot % 4 != 0;
-                Pill(Circle(x, d), NoteColor(clock, slot), 0);
-                if (extra) Pill(Circle(x, d * .40f), Ink, 0);
+                float width = (layer == 0 ? 5.5f : 3.2f) * scale;
+                var arm = new Rect(tip.x - width / 2, tip.y - width / 2, 8 * scale + width, width);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    GUIUtility.RotateAroundPivot(side * angle, tip);
+                    Pill(arm, layer == 0 ? shadow : note, 0);
+                    GUI.matrix = saved;
+                }
             }
-            Pill(Circle(target, d + 4), Color.white, 2);
-            GUI.color = previous;
-
-            Rect Circle(float x, float size) => new Rect(x - size / 2, y - size / 2, size, size);
         }
 
         static Color NoteColor(SongClock clock, int slot) => clock.Density(slot / 4) switch
