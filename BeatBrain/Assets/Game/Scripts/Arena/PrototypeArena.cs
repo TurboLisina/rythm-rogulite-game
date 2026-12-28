@@ -379,11 +379,7 @@ namespace BeatBrain
         void Update()
         {
             if (fist.enabled && Time.time >= punchUntil) fist.enabled = false;
-            if (Battle.Active && Battle.HasPickup && Keyboard.current != null &&
-                Keyboard.current.eKey.wasPressedThisFrame)
-            {
-                if (Battle.Collect(player.position)) RefreshWeapon();
-            }
+            if (!frozen && Battle.Collect(player.position)) RefreshWeapon();
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
                 if (shots[i].sprite.enabled) Advance(ref shots[i], 26 * Time.deltaTime);

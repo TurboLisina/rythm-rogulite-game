@@ -100,7 +100,24 @@ namespace BeatBrain
         public bool Shotgun { get; private set; }
         public int Capacity => Shotgun ? Shells : Magazine;
         public int Ammo => Shotgun ? shells : rounds;
-        public bool HasPickup => !CanSwitch || rounds == 0 || shells == 0;
+        public bool HasPickup
+        {
+            get
+            {
+                foreach (var item in pickups)
+                    if (item.Visible) return true;
+                return false;
+            }
+        }
+        public int AmmoReward(WeaponKind kind)
+        {
+            switch (kind)
+            {
+                case WeaponKind.MachineGun when hasGun: return rounds == 0 ? Magazine : Magazine / 4;
+                case WeaponKind.Shotgun when hasShotgun: return shells == 0 ? Shells : Shells / 4;
+                default: return 0;
+            }
+        }
         public void SwitchWeapon()
         {
             if (CanSwitch) Shotgun = !Shotgun;
@@ -358,12 +375,11 @@ namespace BeatBrain
             if (Shotgun) shells--;
             else rounds--;
             if (Ammo > 0) return;
-            DropCase(hero);
+            DropCase(hero, Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun);
         }
 
-        void DropCase(Vector2 hero)
+        void DropCase(Vector2 hero, WeaponKind kind)
         {
-            WeaponKind kind = Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun;
             foreach (var item in pickups)
             {
                 if (item.kind != kind || item.Visible) continue;
@@ -391,9 +407,8 @@ namespace BeatBrain
             }
         }
 
-        public WeaponPickup NearestPickup(Vector2 hero)
+        WeaponPickup NearestPickup(Vector2 hero)
         {
-            if (!Active) return null;
             WeaponPickup nearest = null;
             float limit = 1.5f * 1.5f;
             foreach (var item in pickups)
@@ -409,18 +424,21 @@ namespace BeatBrain
 
         public bool Collect(Vector2 hero)
         {
+            if (!Active) return false;
             var item = NearestPickup(hero);
             if (item == null) return false;
-            bool equip = Unarmed || Ammo == 0;
+            int reward = AmmoReward(item.kind);
+            bool equip = reward == 0 && (Unarmed || Ammo == 0);
+            // Ammo includes overflow. A recovered weapon keeps any rounds it had when thrown.
             switch (item.kind)
             {
                 case WeaponKind.MachineGun:
+                    rounds = hasGun ? rounds + reward : (rounds == 0 ? Magazine : rounds);
                     hasGun = true;
-                    if (rounds == 0) rounds = Magazine;
                     break;
                 case WeaponKind.Shotgun:
+                    shells = hasShotgun ? shells + reward : (shells == 0 ? Shells : shells);
                     hasShotgun = true;
-                    if (shells == 0) shells = Shells;
                     break;
                 default:
                     return false;
@@ -433,7 +451,7 @@ namespace BeatBrain
         public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
         {
             if (!Active || Unarmed) return;
-            DropCase(origin);
+            DropCase(origin, Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun);
             var gun = AcquireGun(Shotgun);
             gun.age = gun.impact = 0;
             gun.origin = origin;
@@ -597,6 +615,9 @@ namespace BeatBrain
                 SetHp(enemy, enemy.maxHp);
             }
 
+            // One alternating supply per wave after the opening wave, even with full magazines.
+            if (beat >= 0 && current / WaveBeats > beat / WaveBeats)
+                DropCase(hero, current / WaveBeats % 2 == 1 ? WeaponKind.MachineGun : WeaponKind.Shotgun);
             beat = current;
             int next = IndexAt(current + 1);
             pendingBeat = next >= 0 && enemies[next].hp == 0 ? current + 1 : -1;
