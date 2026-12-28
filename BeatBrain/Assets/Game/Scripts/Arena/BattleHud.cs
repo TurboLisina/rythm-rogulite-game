@@ -157,13 +157,28 @@ namespace BeatBrain
 
             if (battle.HasPickup)
             {
-                Vector2 pos = ScreenPoint(view, battle.PickupPosition, scale);
-                float x = Mathf.Clamp(pos.x - 70, 8, width - 148);
-                float top = Mathf.Clamp(pos.y - 72, 80, height - 38);
-                bool close = battle.InReach(arena.Position);
-                Fill(x, top, 140, 25, Ink);
-                Label(x, top, 140, 25, close ? "E   ПОДОБРАТЬ" : "СНАБЖЕНИЕ", 13,
-                    close ? Mint : Gold, TextAnchor.MiddleCenter);
+                var nearest = battle.NearestPickup(arena.Position);
+                Rect previousLabel = default;
+                for (int i = 0; i < battle.Pickups.Count; i++)
+                {
+                    var item = battle.Pickups[i];
+                    if (!item.Visible) continue;
+                    Vector2 pos = ScreenPoint(view, item.Position, scale);
+                    bool close = item == nearest;
+                    bool shotgun = item.kind == PrototypeArena.WeaponKind.Shotgun;
+                    string name = shotgun ? "ДРОБОВИК" : "ПУЛЕМЁТ";
+                    float x = Mathf.Clamp(pos.x - 65, 8, width - 138);
+                    float top = Mathf.Clamp(pos.y - 72, 118, height - 38);
+                    var label = new Rect(x, top, 130, 25);
+                    if (i > 0 && label.Overlaps(previousLabel))
+                        label.y += top + 55 < height ? 28 : -28;
+                    previousLabel = label;
+                    Color tint = shotgun ? new Color32(255, 146, 53, 255) : Mint;
+                    Fill(x, label.y, 130, 25, Ink);
+                    Fill(x, label.y, 3, 25, tint);
+                    Label(x, label.y, 130, 25, close ? "E   " + name : name, 13,
+                        close ? White : tint, TextAnchor.MiddleCenter);
+                }
             }
             GUI.matrix = saved;
             GUI.color = previous;

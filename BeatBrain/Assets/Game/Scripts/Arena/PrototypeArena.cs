@@ -382,8 +382,7 @@ namespace BeatBrain
             if (Battle.Active && Battle.HasPickup && Keyboard.current != null &&
                 Keyboard.current.eKey.wasPressedThisFrame)
             {
-                Battle.Collect(player.position);
-                if (Battle.Ammo > 0) RefreshWeapon();
+                if (Battle.Collect(player.position)) RefreshWeapon();
             }
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)

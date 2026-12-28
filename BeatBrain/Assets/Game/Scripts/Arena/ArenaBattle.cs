@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using WeaponKind = BeatBrain.PrototypeArena.WeaponKind;
 
 namespace BeatBrain
 {
@@ -82,7 +83,17 @@ namespace BeatBrain
         public const double GodBpmDuration = 3.0;
         public const int MaxDashes = 2;
         const int RecoveryBeats = 4;
-        readonly Transform pickup;
+        internal sealed class WeaponPickup
+        {
+            public WeaponKind kind;
+            public Transform body;
+            public bool Visible => body.gameObject.activeSelf;
+            public Vector2 Position => body.position;
+        }
+        readonly WeaponPickup[] pickups;
+        public IReadOnlyList<WeaponPickup> Pickups => pickups;
+        readonly Texture2D auraTexture;
+        readonly Sprite auraSprite;
         int rechargeAt;
         const int Shells = 12;
         int rounds = Magazine, shells = Shells;
@@ -95,7 +106,6 @@ namespace BeatBrain
             if (CanSwitch) Shotgun = !Shotgun;
         }
         public int Charges { get; private set; }
-        public Vector2 PickupPosition => pickup.position;
         float hurtUntil;
         public bool Active => root.gameObject.activeSelf;
         public int Health { get; private set; }
@@ -105,14 +115,10 @@ namespace BeatBrain
         {
             world = arena;
             limits = walls - Vector2.one * .65f;
-            pickup = new GameObject("Ammo case").transform;
-            pickup.SetParent(root, false);
-            arena.Box(pickup, "Frame", 0, 0, 1.24f, .82f, 0x59F5D1, 4);
-            arena.Box(pickup, "Case", 0, 0, 1.14f, .72f, 0x091C28, 5);
-            arena.Box(pickup, "Receiver", -.11f, .06f, .62f, .19f, 0x59F5D1, 6);
-            arena.Box(pickup, "Barrel", .31f, .08f, .30f, .08f, 0xD5FFEF, 6);
-            arena.Box(pickup, "Grip", -.24f, -.10f, .13f, .22f, 0x59F5D1, 6);
-            arena.Box(pickup, "Magazine", .06f, -.11f, .12f, .21f, 0xD5FFEF, 6);
+            pickups = new[] { MakePickup(WeaponKind.MachineGun), MakePickup(WeaponKind.Shotgun) };
+            auraTexture = MakeAuraTexture();
+            auraSprite = Sprite.Create(auraTexture, new Rect(0, 0, auraTexture.width, auraTexture.height),
+                new Vector2(.5f, .5f), auraTexture.width, 0, SpriteMeshType.FullRect);
             for (int i = 0; i < enemies.Length; i++)
             {
                 bool ranged = i == 1 || i == 5 || i == 8 || i == 11 || i == 13;
@@ -180,14 +186,24 @@ namespace BeatBrain
                         arena.Box(face, "Eye", .12f, side * .11f, .14f, .08f, 0xFFF6DC, 4);
                     }
                 }
-                arena.Box(body, "HP base", 0, .68f, .94f, .12f, 0x090916, 5);
+
                 enemies[i] = new Enemy {
                     body = body, face = face, ranged = ranged, tank = tank, sniper = sniper, bomber = bomber,
                     maxHp = dj ? 60 : sniper ? 45 : bomber ? 20 : tank ? 150 : ranged ? 40 : 30,
-                    hpBar = arena.Box(body, "HP", 0, .68f, .88f, .065f, color, 6)
                 };
-                enemies[i].boostedMark = arena.Box(body, "Speed up", 0, .85f, .19f, .09f, DjColor, 6);
-                enemies[i].boostedMark.gameObject.SetActive(false);
+                if (tank || dj)
+                {
+                    arena.Box(body, "HP base", 0, .68f, .94f, .12f, 0x090916, 5);
+                    enemies[i].hpBar = arena.Box(body, "HP", 0, .68f, .88f, .065f, color, 6);
+                }
+                Transform mark = new GameObject("Speed boost").transform;
+                mark.SetParent(body, false);
+                mark.localPosition = Vector3.up * (tank ? .89f : .69f);
+                for (int side = -1; side <= 1; side += 2)
+                    arena.Box(mark, "Chevron", side * .082f, 0, .215f, .065f, DjColor, 6)
+                        .localRotation = Quaternion.Euler(0, 0, -side * 32);
+                enemies[i].boostedMark = mark;
+                mark.gameObject.SetActive(false);
                 if (sniper || bomber)
                 {
                     float radius = sniper ? ScopeRadius : BlastRadius;
@@ -209,11 +225,56 @@ namespace BeatBrain
                 arena.Box(bolt, "Core", 0, 0, .17f, .17f, 0xFFF5CE, 9);
                 bolts[i].body = bolt;
             }
-            aura = Ring("DJ aura", DjRadius, 48, DjColor);
+            aura = new GameObject("DJ aura").transform;
+            aura.SetParent(root, false);
+            aura.localScale = Vector3.one * (DjRadius * 2);
+            var field = aura.gameObject.AddComponent<SpriteRenderer>();
+            field.sprite = auraSprite;
+            field.sortingOrder = -2;
+            aura.gameObject.SetActive(false);
             portal = Ring("Spawn", .83f, 12, 0xFFCD67);
             danger = Ring("Slam boundary", SlamRadius, 36, DangerRed);
             pulse = Ring("Slam countdown", SlamRadius, 24, TimerRed);
             root.gameObject.SetActive(false);
+        }
+
+        static Texture2D MakeAuraTexture()
+        {
+            const int size = 192;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (2 * x + 1f) / size - 1;
+                float dy = (2 * y + 1f) / size - 1;
+                float radius = Mathf.Sqrt(dx * dx + dy * dy);
+                float fade = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1f, .84f, radius));
+                pixels[y * size + x] = new Color32(64, 207, 255, (byte)((42 + 20 * (1 - radius)) * fade));
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            return texture;
+        }
+
+        WeaponPickup MakePickup(WeaponKind kind)
+        {
+            bool shotgun = kind == WeaponKind.Shotgun;
+            int color = shotgun ? 0xFF9235 : 0x59F5D1;
+            var pickup = new GameObject(kind + " pickup").transform;
+            pickup.SetParent(root, false);
+            world.Box(pickup, "Frame", 0, 0, 1.24f, .82f, color, 4);
+            world.Box(pickup, "Case", 0, 0, 1.14f, .72f, 0x091C28, 5);
+            world.Box(pickup, "Receiver", -.11f, .06f, .62f, .19f, color, 6);
+            world.Box(pickup, "Barrel", .31f, .08f, .30f, shotgun ? .18f : .08f, 0xD5FFEF, 6);
+            world.Box(pickup, "Grip", -.24f, -.10f, .13f, .22f, color, 6);
+            if (shotgun) world.Box(pickup, "Pump", .19f, -.055f, .36f, .09f, color, 6);
+            else world.Box(pickup, "Magazine", .06f, -.11f, .12f, .21f, 0xD5FFEF, 6);
+            pickup.gameObject.SetActive(false);
+            return new WeaponPickup { kind = kind, body = pickup };
         }
 
         Transform Ring(string label, float radius, int count, int color)
@@ -255,7 +316,12 @@ namespace BeatBrain
             return gun;
         }
 
-        public void Dispose() { if (root) Object.Destroy(root.gameObject); }
+        public void Dispose()
+        {
+            if (root) Object.Destroy(root.gameObject);
+            Object.Destroy(auraSprite);
+            Object.Destroy(auraTexture);
+        }
 
         public void Reset(bool enabled)
         {
@@ -270,11 +336,11 @@ namespace BeatBrain
             HideSlam();
             HideAura();
             foreach (var e in enemies) ClearWarning(e);
+            foreach (var item in pickups) item.body.gameObject.SetActive(false);
             if (!enabled) return;
             Health = 100;
             Charges = MaxDashes;
             rechargeAt = 0;
-            pickup.gameObject.SetActive(false);
             Kills = boltIndex = cycle = 0;
             beat = -1;
             hurtUntil = 0;
@@ -297,22 +363,71 @@ namespace BeatBrain
 
         void DropCase(Vector2 hero)
         {
-            if (pickup.gameObject.activeSelf) return;
-            Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
-            pickup.position = hero + inward * 2.6f;
-            pickup.gameObject.SetActive(true);
+            WeaponKind kind = Shotgun ? WeaponKind.Shotgun : WeaponKind.MachineGun;
+            foreach (var item in pickups)
+            {
+                if (item.kind != kind || item.Visible) continue;
+                Vector2 inward = hero.sqrMagnitude > .01f ? -hero.normalized : Vector2.right;
+                Vector2 best = hero;
+                float bestDistance = -1;
+                // Try a wider circle only if the wall blocks the second case.
+                for (int i = 0; i < 48; i++)
+                {
+                    if (i == 24 && bestDistance >= 6.25f) break;
+                    Vector2 dir = Quaternion.Euler(0, 0, i * 15f) * (Vector3)inward;
+                    Vector2 candidate = hero + dir * (i < 24 ? 2.6f : 4.25f);
+                    if (Mathf.Abs(candidate.x) > limits.x || Mathf.Abs(candidate.y) > limits.y) continue;
+                    float distance = float.PositiveInfinity;
+                    foreach (var other in pickups)
+                        if (other.Visible) distance = Mathf.Min(distance, (candidate - other.Position).sqrMagnitude);
+                    if (distance <= bestDistance) continue;
+                    best = candidate;
+                    bestDistance = distance;
+                    if (distance >= 10f) break;
+                }
+                item.body.position = best;
+                item.body.gameObject.SetActive(true);
+                return;
+            }
         }
 
-        public bool InReach(Vector2 hero) =>
-            Active && HasPickup && (hero - PickupPosition).sqrMagnitude <= 1.5f * 1.5f;
-
-        public void Collect(Vector2 hero)
+        public WeaponPickup NearestPickup(Vector2 hero)
         {
-            if (!InReach(hero)) return;
-            hasGun = hasShotgun = true;
-            if (rounds == 0) rounds = Magazine;
-            if (shells == 0) shells = Shells;
-            pickup.gameObject.SetActive(false);
+            if (!Active) return null;
+            WeaponPickup nearest = null;
+            float limit = 1.5f * 1.5f;
+            foreach (var item in pickups)
+            {
+                if (!item.Visible) continue;
+                float distance = (hero - item.Position).sqrMagnitude;
+                if (distance > limit) continue;
+                nearest = item;
+                limit = distance;
+            }
+            return nearest;
+        }
+
+        public bool Collect(Vector2 hero)
+        {
+            var item = NearestPickup(hero);
+            if (item == null) return false;
+            bool equip = Unarmed || Ammo == 0;
+            switch (item.kind)
+            {
+                case WeaponKind.MachineGun:
+                    hasGun = true;
+                    if (rounds == 0) rounds = Magazine;
+                    break;
+                case WeaponKind.Shotgun:
+                    hasShotgun = true;
+                    if (shells == 0) shells = Shells;
+                    break;
+                default:
+                    return false;
+            }
+            if (equip) Shotgun = item.kind == WeaponKind.Shotgun;
+            item.body.gameObject.SetActive(false);
+            return true;
         }
 
         public void ThrowWeapon(Vector2 origin, Vector2 direction, ThrowGrade grade)
@@ -450,6 +565,7 @@ namespace BeatBrain
         static void SetHp(Enemy enemy, int value)
         {
             enemy.hp = Mathf.Max(0, value);
+            if (!enemy.hpBar) return;
             float width = .88f * enemy.hp / enemy.maxHp;
             enemy.hpBar.localScale = new Vector3(width, .065f, 1);
             enemy.hpBar.localPosition = new Vector3((width - .88f) / 2, .68f, 0);
@@ -790,7 +906,6 @@ namespace BeatBrain
             {
                 if (!aura.gameObject.activeSelf) aura.gameObject.SetActive(true);
                 aura.position = dj.body.position;
-                aura.Rotate(0, 0, 12f * dt);
             }
 
             foreach (var bolt in bolts)
