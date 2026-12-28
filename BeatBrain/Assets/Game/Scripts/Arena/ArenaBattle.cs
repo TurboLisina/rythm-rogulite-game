@@ -648,6 +648,18 @@ namespace BeatBrain
             return along < -reach ? float.PositiveInfinity : Mathf.Max(0, along - reach);
         }
 
+        public bool IsEnemyAt(Vector2 point)
+        {
+            if (!Active) return false;
+            foreach (var enemy in enemies)
+            {
+                if (enemy.hp <= 0) continue;
+                Vector2 delta = point - (Vector2)enemy.body.position;
+                if (delta.sqrMagnitude <= enemy.Radius * enemy.Radius) return true;
+            }
+            return false;
+        }
+
         public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,
             HashSet<int> hitTargets = null)
         {

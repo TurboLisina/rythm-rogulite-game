@@ -61,22 +61,24 @@ namespace BeatBrain
             DrawReticle(clock, now, point, compact, boostLeft, true);
         }
 
-        public static void DrawReticle(SongClock clock, double now, Vector2 center, bool compact, double boostLeft, bool overhead = false)
+        public static void DrawReticle(SongClock clock, double now, Vector2 center, bool compact, double boostLeft, bool overhead = false, bool onEnemy = false)
         {
             Color previous = GUI.color;
             GUI.color = Color.white;
             float scale = Scale;
             float radius = 12 * scale;
             bool boosted = boostLeft > 0;
-            Color accent = boosted ? BoostBlue : Color.white;
+            Color accent = boosted ? BoostBlue : onEnemy ? Color.black : Color.white;
             if (!overhead)
             {
                 // Soften the background only under the cursor, leaving the incoming notes clear.
                 Disc(center, radius * 1.28f, new Color32(2, 4, 10, 32));
                 Disc(center, radius * 1.11f, new Color32(2, 4, 10, 55));
                 Disc(center, radius, new Color32(2, 4, 10, 76));
-                DrawArc(center, radius, true, accent);
-                DrawArc(center, radius, false, accent);
+                Color border = onEnemy && !boosted ? Color.white : Ink;
+                DrawArc(center, radius, true, accent, border);
+                DrawArc(center, radius, false, accent, border);
+                if (onEnemy) DrawTargetTicks(center, scale);
             }
             if (boosted)
             {
@@ -200,7 +202,20 @@ namespace BeatBrain
             if (colored) Disc(center, 1.35f * scale, Color.white);
         }
 
-        static void DrawArc(Vector2 center, float radius, bool top, Color accent)
+        static void DrawTargetTicks(Vector2 center, float scale)
+        {
+            // Keep the horizontal lane open, including during the blue countdown.
+            Matrix4x4 saved = GUI.matrix;
+            for (int angle = 45; angle < 360; angle += 90)
+            {
+                GUIUtility.RotateAroundPivot(angle, center);
+                Pill(new Rect(center.x + 15 * scale, center.y - 2.6f * scale, 9 * scale, 5.2f * scale), Color.white, 0);
+                Pill(new Rect(center.x + 16.3f * scale, center.y - 1.3f * scale, 6.4f * scale, 2.6f * scale), Color.black, 0);
+                GUI.matrix = saved;
+            }
+        }
+
+        static void DrawArc(Vector2 center, float radius, bool top, Color accent, Color border)
         {
             float outline = Mathf.Max(1.6f, radius * .17f);
             float stroke = radius * .26f;
@@ -208,7 +223,7 @@ namespace BeatBrain
             float height = outer - radius * .57f;
             float y = top ? -outer : outer - height;
             GUI.BeginGroup(new Rect(center.x - outer, center.y + y, outer * 2, height));
-            Pill(new Rect(0, -y - outer, outer * 2, outer * 2), Ink, stroke + 2 * outline);
+            Pill(new Rect(0, -y - outer, outer * 2, outer * 2), border, stroke + 2 * outline);
             Pill(new Rect(outline, -y - radius, radius * 2, radius * 2), accent, stroke);
             GUI.EndGroup();
         }

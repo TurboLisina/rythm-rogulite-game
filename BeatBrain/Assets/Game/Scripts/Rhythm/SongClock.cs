@@ -837,7 +837,12 @@ namespace BeatBrain
                         : Mathf.SmoothStep(1, 0, (float)((age - .16) / .44));
                     RhythmLane.DrawEdges(intensity, new Color32(92, 207, 190, 255));
                 }
-                if (usingReticle) RhythmLane.DrawReticle(this, now, aimPoint, compactLane, boostLeft);
+                if (usingReticle)
+                {
+                    Vector2 worldAim = view.ScreenToWorldPoint(new Vector3(aimPoint.x, Screen.height - aimPoint.y, 0));
+                    RhythmLane.DrawReticle(this, now, aimPoint, compactLane, boostLeft,
+                        onEnemy: arena.Battle.IsEnemyAt(worldAim));
+                }
                 Vector3 head = view.WorldToScreenPoint(player.position + Vector3.up * 1.42f);
                 if (head.z > 0)
                     RhythmLane.DrawOverhead(this, now, new Vector2(head.x, Screen.height - head.y),
