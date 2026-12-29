@@ -118,7 +118,7 @@ namespace BeatBrain
         readonly Enemy[] enemies = new Enemy[BossSlot + 1];
         readonly Enemy[] pending = new Enemy[MaxLiving];
         int hunterPhase, supportPhase;
-        int introArrivals, verseArrivals;
+        int introArrivals, verseArrivals, track80Budget;
         double beatZeroSeconds, beatPeriod;
         public SongPhase Phase { get; private set; }
         readonly Bolt[] bolts = new Bolt[144];
@@ -150,6 +150,7 @@ namespace BeatBrain
         }
         const int MedkitHeal = 20;
         readonly Transform[] medkits = new Transform[2];
+        readonly System.Random weaponRandom = new System.Random();
         readonly System.Random medkitRandom = new System.Random();
         public float LastMedkit { get; private set; } = float.NegativeInfinity;
         readonly WeaponPickup[] pickups;
@@ -491,6 +492,7 @@ namespace BeatBrain
             ResetSpeaker();
             hunterPhase = supportPhase = pendingCount = 0;
             introArrivals = verseArrivals = 0;
+            track80Budget = 5; // Round the cumulative 70% to the nearest whole enemy.
             Phase = SongPhase.None;
             foreach (var e in enemies) e.reserved = false;
             foreach (var portal in portals) portal.gameObject.SetActive(false);
@@ -504,7 +506,7 @@ namespace BeatBrain
             Layout.Generate();
             PlaceMedkits();
             DropCase(new Vector2(-10, 0), WeaponKind.DualPistols);
-            DropCase(new Vector2(10, 0), WeaponKind.Grenade);
+            DropCase(new Vector2(10, 0), RollShotgunOrGrenade());
             Health = 100;
             DamageTaken = perfectShots = 0;
             Kills = boltIndex = cycle = 0;
@@ -528,6 +530,9 @@ namespace BeatBrain
             if (Ammo > 0) return;
             DropCase(hero, ActiveWeapon.Value);
         }
+
+        WeaponKind RollShotgunOrGrenade() =>
+            weaponRandom.Next(5) < 3 ? WeaponKind.Shotgun : WeaponKind.Grenade;
 
         void DropCase(Vector2 hero, WeaponKind kind)
         {
@@ -816,6 +821,12 @@ namespace BeatBrain
                 if (arrival == SongPhase.Intro && introArrivals++ % 2 != 0) continue;
                 if (arrival == SongPhase.Verse && verseArrivals++ % 3 == 2) continue;
                 if (BossAlive && supportPhase++ % 2 != 0) continue;
+                if (arrival != SongPhase.None)
+                {
+                    track80Budget += 7;
+                    if (track80Budget < 10) continue;
+                    track80Budget -= 10;
+                }
                 next.reserved = true;
                 pending[count++] = next;
             }
@@ -861,9 +872,8 @@ namespace BeatBrain
                 DropCase(hero, ((wave - 1) % 4) switch
                 {
                     0 => WeaponKind.MachineGun,
-                    1 => WeaponKind.Shotgun,
                     2 => WeaponKind.DualPistols,
-                    _ => WeaponKind.Grenade
+                    _ => RollShotgunOrGrenade()
                 });
             beat = current;
             PreparePortals(current + 1, hero);
