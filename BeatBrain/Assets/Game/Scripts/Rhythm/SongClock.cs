@@ -33,6 +33,7 @@ namespace BeatBrain
         void ResetInputPlan()
         {
             pistolIndex = specialIndex = 0;
+            lastFreeDash = -1;
             lastSpecial = null;
             Array.Fill(hidden, -1);
             plannedTo = Math.Max(firstSlot, SlotAt(SongTime - delay - Window)) - 1;
@@ -134,6 +135,7 @@ namespace BeatBrain
         double trackBpm = BeatMap.DefaultBpm;
         InputAction taps;
         int next, firstSlot, endSlot;
+        int lastFreeDash = -1;
         BeatMap map;
         double endTime;
         bool listening;
@@ -383,6 +385,7 @@ namespace BeatBrain
                 taps.AddBinding("<Mouse>/leftButton");
                 taps.AddBinding("<Mouse>/rightButton");
                 taps.AddBinding("<Keyboard>/f");
+                taps.AddBinding("<Keyboard>/space");
                 taps.performed += OnTap;
             }
             taps.Enable();
@@ -442,6 +445,28 @@ namespace BeatBrain
             }
         }
 
+        void DashAt(double now)
+        {
+            // Use the calibrated chart even when the weapon hides a subdivision.
+            int nearest = -1;
+            double error = double.PositiveInfinity;
+            int center = SlotAt(now);
+            for (int slot = Math.Max(firstSlot, center - 4); slot <= center + 4; slot++)
+            {
+                if (!RawNote(slot, out double time)) continue;
+                double offset = Math.Abs(now - time);
+                if (offset >= error) continue;
+                nearest = slot;
+                error = offset;
+            }
+            bool onBeat = nearest >= 0 && Math.Round(error * 1000, 6) <= Window * 1000;
+            if (onBeat && nearest == lastFreeDash) return;
+            arena.Battle.RecoverDash();
+            if (!arena.Battle.TryDash(onBeat)) return;
+            if (onBeat) lastFreeDash = nearest;
+            arena.Dash();
+        }
+
         void OnTap(InputAction.CallbackContext context)
         {
             if (!playing || listening) return;
@@ -454,6 +479,11 @@ namespace BeatBrain
             double age = Math.Max(0, Time.realtimeSinceStartupAsDouble - context.time);
             double pressed = SongTime - age;
             if (pressed < -Lead) return;
+            if (context.control.device is Keyboard keyboard && context.control == keyboard.spaceKey)
+            {
+                if (down && !calibrating) DashAt(pressed - delay);
+                return;
+            }
             if (heldButton != null)
             {
                 if (!down)
@@ -655,12 +685,7 @@ namespace BeatBrain
                 }
             }
             if (!playing) return;
-            if (!listening && !calibrating)
-            {
-                arena.Battle.RecoverDash();
-                if (k != null && k.spaceKey.wasPressedThisFrame && arena.Battle.TryDash())
-                    arena.Dash();
-            }
+            if (!listening && !calibrating) arena.Battle.RecoverDash();
             if (heldButton != null && SongTime - delay > SlotTime(ReleaseSlot) + Window)
                 FinishHold(SongTime - delay, true);
             var wheel = Mouse.current;

@@ -139,7 +139,7 @@ namespace BeatBrain
             return Build.Has(Upgrade.Echo) && perfectShots % 5 == 0;
         }
         public int MaxDashes => Build.Has(Upgrade.Dash) ? 2 : 1;
-        const double DashCooldown = 9.0;
+        const double DashCooldown = 7.65;
         internal sealed class WeaponPickup
         {
             public WeaponKind kind;
@@ -734,9 +734,10 @@ namespace BeatBrain
             }
         }
 
-        public bool TryDash()
+        public bool TryDash(bool onBeat)
         {
             if (Charges == 0) return false;
+            if (onBeat) return true;
             // Spending the bonus charge must not restart the first charge's timer.
             if (Charges == MaxDashes) rechargeAt = Time.timeAsDouble + DashCooldown;
             Charges--;
