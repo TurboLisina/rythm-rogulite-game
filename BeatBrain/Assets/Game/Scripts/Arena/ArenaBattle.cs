@@ -139,7 +139,7 @@ namespace BeatBrain
             return Build.Has(Upgrade.Echo) && perfectShots % 5 == 0;
         }
         public int MaxDashes => Build.Has(Upgrade.Dash) ? 2 : 1;
-        const double DashCooldown = 7.65;
+        const double DashCooldown = 4.0;
         internal sealed class WeaponPickup
         {
             public WeaponKind kind;

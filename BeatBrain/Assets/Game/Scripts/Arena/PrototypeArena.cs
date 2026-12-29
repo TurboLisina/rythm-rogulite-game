@@ -7,7 +7,7 @@ namespace BeatBrain
     [RequireComponent(typeof(Camera))]
     public sealed class PrototypeArena : MonoBehaviour
     {
-        internal const float ArenaScale = 1.15f;
+        internal const float ArenaScale = 1.3225f;
         const float HalfWidth = 18 * ArenaScale;
         const float HalfHeight = 12 * ArenaScale;
         const float Speed = 6f;
@@ -129,9 +129,9 @@ namespace BeatBrain
         {
             var room = new GameObject("Arena").transform;
             Box(room, "Floor", 0, 0, HalfWidth * 2, HalfHeight * 2, 0x101126, -5);
-            for (int x = -20; x < HalfWidth; x += 2)
+            for (int x = -2 * Mathf.FloorToInt(HalfWidth / 2); x < HalfWidth; x += 2)
                 Box(room, "Grid", x, 0, .03f, HalfHeight * 2, 0x21203E, -4);
-            for (int y = -12; y < HalfHeight; y += 2)
+            for (int y = -2 * Mathf.FloorToInt(HalfHeight / 2); y < HalfHeight; y += 2)
                 Box(room, "Grid", 0, y, HalfWidth * 2, .03f, 0x21203E, -4);
 
             for (int side = -1; side <= 1; side += 2)

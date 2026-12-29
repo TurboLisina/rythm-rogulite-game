@@ -5,7 +5,7 @@ namespace BeatBrain
     internal sealed partial class ArenaBattle
     {
         const int ClimaxBeats = 32, WaveParts = 96;
-        const float WaveReach = 12f;
+        const float WaveReach = 10.2f;
         readonly Transform[] waveParts = new Transform[WaveParts];
         readonly Vector2[] rays = new Vector2[WaveParts];
         readonly Transform[] cones = new Transform[2];
@@ -168,7 +168,7 @@ namespace BeatBrain
             foreach (var cone in cones) cone.localScale = Vector3.one * (1 + .26f * progress);
             if (pulseBeat < 0) return;
             float age = Mathf.Max(0, (float)(songBeat - pulseBeat));
-            float radius = Mathf.Min(WaveReach, age * 6f);
+            float radius = WaveReach * Mathf.Clamp01(age / 2f);
             for (int i = 0; i < WaveParts; i++)
             {
                 Vector2 offset = rays[i] * radius;
