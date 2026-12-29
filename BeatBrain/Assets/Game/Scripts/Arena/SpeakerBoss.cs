@@ -124,8 +124,8 @@ namespace BeatBrain
             Speaker.maxHp = Mathf.Clamp((total > 0 ? total - current : ClimaxBeats) * 12, 72, 384);
             SetHp(Speaker, Speaker.maxHp);
             Speaker.body.gameObject.SetActive(true);
-            Speaker.attackAt = Time.time + 1.6f;
-            nextPulse = current + 4;
+            Speaker.attackAt = Time.time + 3.2f;
+            nextPulse = current + 8;
         }
 
         void StepSpeaker(double songBeat, Vector2 hero, bool immune)
@@ -146,13 +146,13 @@ namespace BeatBrain
                 {
                     Vector2 aim = hero - pos;
                     FireFan(pos, aim.sqrMagnitude > .001f ? aim.normalized : Vector2.right);
-                    Speaker.attackAt = Time.time + 2.4f;
+                    Speaker.attackAt = Time.time + 4.8f;
                 }
             }
             if (songBeat >= nextPulse)
             {
                 pulseBeat = nextPulse;
-                nextPulse += Speaker.hp * 2 <= Speaker.maxHp ? 2 : 4;
+                nextPulse += Speaker.hp * 2 <= Speaker.maxHp ? 4 : 8;
                 waveOrigin = pos;
                 waveSpent = false;
                 lastRadius = 0;
