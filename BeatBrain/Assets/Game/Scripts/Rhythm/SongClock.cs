@@ -723,6 +723,9 @@ namespace BeatBrain
                     return;
                 }
             }
+            // A projectile can finish the meter between notes. Preserve any held shotgun note.
+            if (arena.Battle.Active && now - delay < endTime && heldButton == null)
+                TryStartBoost(now - delay);
             if (arena.Battle.Active && now - delay < endTime && boostUntil > double.NegativeInfinity)
             {
                 double position = now - delay;
@@ -762,6 +765,27 @@ namespace BeatBrain
         }
 
         internal bool Played(int slot) => slot < nextNote;
+
+        bool TryStartBoost(double now, int trigger = -1)
+        {
+            if (now < boostUntil || !arena.Battle.SpendBoost()) return false;
+            boostUntil = now + BoostDuration;
+            double step = Period * BoostStride / BeatMap.Slots;
+            if (trigger >= 0)
+            {
+                boostSlot = trigger + BoostStride;
+                boostEndSlot = trigger + BoostStride * (int)Math.Ceiling(BoostDuration / step - 1e-9);
+            }
+            else
+            {
+                // Start on the next half beat without replaying the kill shot.
+                boostSlot = (SlotAt(now) / BoostStride + 1) * BoostStride;
+                boostEndSlot = boostSlot + BoostStride *
+                    (int)Math.Ceiling((boostUntil - SlotTime(boostSlot)) / step - 1e-9);
+            }
+            hud.RecordBoost();
+            return true;
+        }
 
         void UpdateBoost(double now)
         {
@@ -861,16 +885,8 @@ namespace BeatBrain
                 (grade, color, damage) = ("MISS", new Color(1f, .32f, .42f), 3);
 
             combo = inWindow ? combo + 1 : 0;
-            bool activate = arena.Battle.Active && combo > 0 &&
-                combo % ArenaBattle.GodBpmThreshold == 0;
-            if (activate)
-            {
-                boostUntil = now + BoostDuration;
-                // Anchor the half-beat cadence to the triggering note, including offbeats.
-                double step = Period * BoostStride / BeatMap.Slots;
-                boostSlot = chosen + BoostStride;
-                boostEndSlot = chosen + BoostStride * (int)Math.Ceiling(BoostDuration / step - 1e-9);
-            }
+            if (arena.Battle.Active) arena.Battle.ScoreTiming(inWindow, perfect);
+            bool activate = arena.Battle.Active && inWindow && TryStartBoost(now, chosen);
             bool holdHead = !manual && !empty && !releasing && !activate &&
                 arena.Battle.Ammo > 0 && IsHold(chosen);
             if (holdHead && inWindow)
@@ -886,7 +902,7 @@ namespace BeatBrain
                 if (empty && !manual) dryFire.Play();
                 if (manual || empty) arena.ThrowWeapon(perfect ? ThrowGrade.Perfect : inWindow ? ThrowGrade.Great : ThrowGrade.Miss);
                 else if (releasing && shotgunCharge && arena.Battle.Shotgun)
-                    arena.Fire(damage, color, perfect, freeShot: activate, charged: true);
+                    arena.Fire(damage, color, perfect, freeShot: activate, charged: true, great: !perfect);
                 else if (activate) arena.Fire(15, Color.cyan, true, freeShot: true);
                 else arena.Fire(damage, color, perfect, input: input, great: inWindow && !perfect);
             }

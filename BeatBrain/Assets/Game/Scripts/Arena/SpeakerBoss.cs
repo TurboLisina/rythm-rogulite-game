@@ -121,6 +121,8 @@ namespace BeatBrain
             entrance.gameObject.SetActive(false);
             Speaker.Place(entrance.position);
             Speaker.spawnId = ++nextSpawnId;
+            Speaker.pushRemaining = Vector2.zero;
+            Speaker.pushTime = 0;
             Speaker.maxHp = Mathf.Clamp((total > 0 ? total - current : ClimaxBeats) * 12, 72, 384);
             SetHp(Speaker, Speaker.maxHp);
             Speaker.body.gameObject.SetActive(true);
@@ -131,6 +133,7 @@ namespace BeatBrain
         void StepSpeaker(double songBeat, Vector2 hero, bool immune)
         {
             if (!BossAlive) return;
+            StepPush(Speaker, Time.deltaTime);
             Vector2 pos = Speaker.position;
             bool charging = songBeat >= nextPulse - 1;
             if (!charging)

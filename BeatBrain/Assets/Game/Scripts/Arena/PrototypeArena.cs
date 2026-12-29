@@ -95,7 +95,9 @@ namespace BeatBrain
             public int maxTargets;
             public bool pierces => maxTargets > 1;
             public bool bounce;
-            public HashSet<int> hitTargets;
+            public HashSet<int> hitTargets, pushedTargets;
+            public float knockback;
+            public bool perfect;
             public Vector2 halfSize;
         }
         readonly Shot[] shots = new Shot[64];
@@ -364,10 +366,12 @@ namespace BeatBrain
             bool rated = Battle.Active && perfect && !Battle.Unarmed && (freeShot || Battle.Ammo > 0);
             bool echo = rated && Battle.RegisterPerfectShot();
             bool save = rated && !freeShot && Battle.Build.SaveRound();
+            // Pellets share one push per victim, but keep independent damage histories.
+            var pushedTargets = Battle.Shotgun && (perfect || great) ? new HashSet<int>() : null;
             void Shoot(Vector2 muzzle, Vector2 direction, int power, WeaponKind kind)
             {
-                Launch(muzzle, direction, power, color, perfect, kind, charged, great);
-                if (echo) Launch(muzzle, direction, power, color, perfect, kind, charged, great);
+                Launch(muzzle, direction, power, color, perfect, kind, charged, great, pushedTargets);
+                if (echo) Launch(muzzle, direction, power, color, perfect, kind, charged, great, pushedTargets);
             }
             if (Battle.Active && Battle.Launcher)
             {
@@ -375,7 +379,7 @@ namespace BeatBrain
                 if (!freeShot && !save) Battle.SpendRound(origin);
                 Vector2 targetPoint = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
                 Battle.FireGrenade(origin, dir, Vector2.Distance(origin, targetPoint),
-                    damage, perfect, echo);
+                    damage, perfect, great, echo);
                 return;
             }
             if (Battle.Dual)
@@ -399,7 +403,7 @@ namespace BeatBrain
                     fist.enabled = true;
                     float reach = 1.05f;
                     int obstacle = Battle.Layout.Clip(origin, dir, ref reach, out _);
-                    if (!Battle.Hit(origin, dir, reach, damage)) Battle.Layout.Damage(obstacle, damage);
+                    if (!Battle.Hit(origin, dir, reach, damage, perfect: perfect)) Battle.Layout.Damage(obstacle, damage);
                     return;
                 }
                 if (Battle.Ammo == 0) return;
@@ -422,7 +426,8 @@ namespace BeatBrain
             }
         }
 
-        void Launch(Vector2 origin, Vector2 dir, int damage, Color color, bool perfect, WeaponKind weapon, bool charged, bool great)
+        void Launch(Vector2 origin, Vector2 dir, int damage, Color color, bool perfect, WeaponKind weapon,
+            bool charged, bool great, HashSet<int> pushedTargets)
         {
             ref Shot shot = ref shots[cursor];
             cursor = (cursor + 1) % shots.Length;
@@ -430,8 +435,19 @@ namespace BeatBrain
             shot.damage = damage;
             // Each pellet owns its history from muzzle sweep to despawn.
             bool unlimited = piercing.For(weapon, charged) || (Battle.Active && perfect && Battle.Build.Has(Upgrade.Pierce));
-            bool bullet = weapon == WeaponKind.MachineGun || weapon == WeaponKind.DualPistols;
-            shot.maxTargets = unlimited ? int.MaxValue : bullet && perfect ? 3 : bullet && great ? 2 : 1;
+            shot.perfect = perfect;
+            shot.pushedTargets = pushedTargets;
+            (shot.maxTargets, shot.knockback) = weapon switch
+            {
+                WeaponKind.MachineGun when perfect => (6, .35f),
+                WeaponKind.MachineGun when great => (3, .15f),
+                WeaponKind.DualPistols when perfect => (4, .2f),
+                WeaponKind.DualPistols when great => (2, .1f),
+                WeaponKind.Shotgun when perfect => (3, charged ? 2f : 1f),
+                WeaponKind.Shotgun when great => (2, charged ? 1f : .5f),
+                _ => (1, 0f)
+            };
+            if (unlimited) shot.maxTargets = int.MaxValue;
             shot.bounce = Battle.Active && Battle.Build.Has(Upgrade.Bounce);
             if (shot.pierces)
             {
@@ -483,7 +499,7 @@ namespace BeatBrain
             Vector2 end = from + shot.direction * distance;
             // Test the whole traveled segment, including the barrel at spawn.
             if (Battle.Active && Battle.Hit(from, shot.direction, distance, shot.damage, shot.halfSize,
-                shot.pierces ? shot.hitTargets : null, shot.maxTargets))
+                shot.pierces ? shot.hitTargets : null, shot.maxTargets, shot.perfect, shot.knockback, shot.pushedTargets))
             {
                 shot.sprite.enabled = false;
                 return;

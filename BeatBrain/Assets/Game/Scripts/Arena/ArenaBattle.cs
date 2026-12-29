@@ -47,7 +47,8 @@ namespace BeatBrain
             public float attackAt;
             public Vector2 lockedAim;
             // Keep separation checks in managed code even in a full arena.
-            public Vector2 position;
+            public Vector2 position, pushRemaining;
+            public float pushTime;
             public void Place(Vector2 point)
             {
                 position = point;
@@ -71,7 +72,7 @@ namespace BeatBrain
             public Vector2 direction, origin;
             public int damage;
             public float age, impact;
-            public bool shotgun;
+            public bool shotgun, perfect;
             public void Hide()
             {
                 body.gameObject.SetActive(false);
@@ -125,7 +126,21 @@ namespace BeatBrain
         readonly Vector2 limits;
         int boltIndex, beat, cycle, nextSpawnId;
         public const int Magazine = 64;
-        public const int GodBpmThreshold = 16;
+        public const int GodBpmThreshold = 24;
+        public int GodBpmPoints { get; private set; }
+
+        public void ScoreTiming(bool inWindow, bool perfect)
+        {
+            if (inWindow) GodBpmPoints += perfect ? 2 : 1;
+            else if (GodBpmPoints < GodBpmThreshold) GodBpmPoints = 0;
+        }
+
+        public bool SpendBoost()
+        {
+            if (GodBpmPoints < GodBpmThreshold) return false;
+            GodBpmPoints -= GodBpmThreshold;
+            return true;
+        }
         public readonly RunBuild Build = new RunBuild();
         public double GodBpmDuration => Build.Has(Upgrade.Overdrive) ? 4.0 : 3.0;
         int perfectShots;
@@ -479,6 +494,7 @@ namespace BeatBrain
         public void Reset(bool enabled)
         {
             root.gameObject.SetActive(enabled);
+            GodBpmPoints = 0;
             LastMedkit = float.NegativeInfinity;
             foreach (var gun in thrown) gun.Hide();
             slots[0] = WeaponKind.MachineGun;
@@ -620,6 +636,7 @@ namespace BeatBrain
             gun.body.position = origin;
             gun.body.right = direction;
             gun.direction = direction;
+            gun.perfect = grade == ThrowGrade.Perfect;
             (gun.damage, gun.trailColor, gun.trailTime, gun.trailWidth) = grade switch
             {
                 ThrowGrade.Perfect => (30, Color.cyan, .21f, .19f),
@@ -712,7 +729,7 @@ namespace BeatBrain
                 Vector2 to = from + gun.direction * distance;
                 gun.body.position = to;
                 gun.body.right = Quaternion.Euler(0, 0, ThrowSpin * flight) * (Vector3)gun.direction;
-                bool struck = Hit(from, gun.direction, distance, gun.damage, new Vector2(.42f, .32f));
+                bool struck = Hit(from, gun.direction, distance, gun.damage, new Vector2(.42f, .32f), perfect: gun.perfect);
                 if (!struck) Layout.Damage(cover, gun.damage);
                 if (struck || cover >= 0 ||
                     Mathf.Abs(to.x) > limits.x + .65f || Mathf.Abs(to.y) > limits.y + .65f)
@@ -860,6 +877,8 @@ namespace BeatBrain
                 enemy.reserved = false;
                 if (Phase == SongPhase.Break) continue;
                 enemy.spawnId = ++nextSpawnId;
+                enemy.pushRemaining = Vector2.zero;
+                enemy.pushTime = 0;
                 ClearWarning(enemy);
                 enemy.Place(portals[i].position);
                 enemy.face.localScale = Vector3.one;
@@ -922,6 +941,8 @@ namespace BeatBrain
             public double launch;
             public float duration, radius;
             public int damage;
+            public bool perfect;
+            public float knockback;
         }
 
         readonly Flight[] flights = new Flight[16];
@@ -938,7 +959,7 @@ namespace BeatBrain
         }
 
         public void FireGrenade(Vector2 origin, Vector2 dir, float distance,
-            int damage, bool perfect, bool echo)
+            int damage, bool perfect, bool great, bool echo)
         {
             var f = flights[flightIndex] ??= MakeFlight();
             flightIndex = (flightIndex + 1) % flights.Length;
@@ -948,6 +969,8 @@ namespace BeatBrain
             f.body.gameObject.SetActive(true);
             f.shell.gameObject.SetActive(true);
             f.ring.gameObject.SetActive(false);
+            f.perfect = perfect;
+            f.knockback = perfect ? 1.5f : great ? .8f : 0f;
             f.radius = perfect ? 3.3f : 2.2f;
             f.damage = damage * 3 * (echo ? 2 : 1);
             float range = Mathf.Max(.5f, distance);
@@ -991,8 +1014,13 @@ namespace BeatBrain
                 if (!explode) continue;
                 // Direct contact only triggers the blast. It does not deal an extra hit.
                 foreach (var enemy in enemies)
-                    if (enemy.hp > 0 && Vector2.Distance(point, enemy.body.position) <= f.radius + enemy.Radius && !Layout.Blocked(point, enemy.position))
-                        DamageEnemy(enemy, f.damage);
+                {
+                    if (enemy.hp <= 0) continue;
+                    Vector2 offset = enemy.position - point;
+                    if (offset.magnitude > f.radius + enemy.Radius || Layout.Blocked(point, enemy.position)) continue;
+                    Vector2 outward = offset.sqrMagnitude > .00001f ? offset.normalized : (f.turn - f.start).normalized;
+                    DirectHit(enemy, f.damage, f.perfect, outward, f.knockback);
+                }
                 Layout.Damage(cover, f.damage);
                 f.shell.gameObject.SetActive(false);
                 f.ring.localScale = Vector3.one * f.radius * .35f;
@@ -1002,7 +1030,8 @@ namespace BeatBrain
         }
 
         public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,
-            HashSet<int> hitTargets = null, int maxTargets = int.MaxValue)
+            HashSet<int> hitTargets = null, int maxTargets = int.MaxValue, bool perfect = false,
+            float knockback = 0, HashSet<int> pushedTargets = null)
         {
             // A frame can cross several enemies. Spend limited hits in travel order.
             while (true)
@@ -1019,7 +1048,7 @@ namespace BeatBrain
                     if (hitTargets != null && maxTargets == int.MaxValue)
                     {
                         hitTargets.Add(enemy.spawnId);
-                        DamageEnemy(enemy, damage);
+                        DirectHit(enemy, damage, perfect, dir, knockback, pushedTargets);
                         continue;
                     }
                     nearest = enemy;
@@ -1027,7 +1056,7 @@ namespace BeatBrain
                 }
                 if (nearest == null) return false;
                 hitTargets?.Add(nearest.spawnId);
-                DamageEnemy(nearest, damage);
+                DirectHit(nearest, damage, perfect, dir, knockback, pushedTargets);
                 if (hitTargets == null || hitTargets.Count >= maxTargets) return true;
             }
         }
@@ -1041,18 +1070,51 @@ namespace BeatBrain
             if (e.laser) e.laser.gameObject.SetActive(false);
         }
 
-        void DamageEnemy(Enemy e, int damage)
+        void DirectHit(Enemy e, int damage, bool perfect, Vector2 direction, float knockback,
+            HashSet<int> pushedTargets = null)
+        {
+            if (e.hp <= 0 || damage <= 0) return;
+            DamageEnemy(e, damage, perfect);
+            if (e.hp <= 0 || knockback <= 0 || (pushedTargets != null && !pushedTargets.Add(e.spawnId))) return;
+            float scale = e.boss ? .15f : e.tank ? .35f : 1f;
+            e.pushRemaining += direction * (knockback * scale);
+            e.pushTime = .12f;
+        }
+
+        void StepPush(Enemy e, float dt)
+        {
+            if (e.pushTime <= 0) return;
+            Vector2 delta = e.pushRemaining * Mathf.Min(1f, dt / e.pushTime);
+            e.pushRemaining -= delta;
+            e.pushTime -= dt;
+            Vector2 bounds = limits - Vector2.one * (e.boss || e.tank ? .25f : 0f);
+            Vector2 to = Vector2.Min(bounds, Vector2.Max(-bounds, e.position + delta));
+            e.Place(Layout.Slide(e.position, to));
+            if (e.windingUp && e.tank) danger.position = pulse.position = e.position;
+            if (e.windingUp && e.bomber) e.warning.position = e.countdown.position = e.position;
+        }
+
+        void DamageEnemy(Enemy e, int damage, bool perfect = false, bool secondary = false)
         {
             if (e.hp <= 0 || damage <= 0) return;
             SetHp(e, e.hp - damage);
             if (e.hp > 0) return;
             Kills++;
+            GodBpmPoints++;
             e.body.gameObject.SetActive(false);
             ClearWarning(e);
             if (e.boss) StopPulse();
             if (e.tank) HideSlam();
             if (e == enemies[DjSlot]) HideAura();
+            if (secondary) return;
             if (e.bomber) Detonate(e, true);
+            if (!perfect) return;
+            // Only a direct Perfect kill can release this pulse.
+            const float radius = 1.5f;
+            foreach (var target in enemies)
+                if (target.hp > 0 && (target.position - e.position).sqrMagnitude <= radius * radius &&
+                    !Layout.Blocked(e.position, target.position))
+                    DamageEnemy(target, 10, secondary: true);
         }
 
         void Detonate(Enemy e, bool shotDown)
@@ -1245,6 +1307,7 @@ namespace BeatBrain
                     continue;
                 }
                 if (enemy.boss) continue;
+                StepPush(enemy, dt);
                 Vector2 pos = enemy.position;
                 Vector2 delta = hero - pos;
                 float distance = delta.magnitude;
@@ -1311,14 +1374,21 @@ namespace BeatBrain
                 else
                     pos += dir * Mathf.Clamp(distance - GunnerDistance, -2.2f * moveDt, 2.2f * moveDt);
 
-                foreach (var other in enemies)
+                if (!enemy.windingUp && !(enemy.ranged && enemy.lockedAim != Vector2.zero))
                 {
-                    if (enemy.windingUp || (enemy.ranged && enemy.lockedAim != Vector2.zero)) break;
-                    if (other == enemy || other.hp == 0) continue;
-                    Vector2 apart = pos - other.position;
-                    float spacing = enemy.Radius + other.Radius + .13f;
-                    if (apart.sqrMagnitude < spacing * spacing)
-                        pos += apart.normalized * Mathf.Min(2 * dt, (spacing - apart.magnitude) * .5f);
+                    Vector2 separation = Vector2.zero;
+                    foreach (var other in enemies)
+                    {
+                        if (other == enemy || other.hp == 0) continue;
+                        Vector2 apart = pos - other.position;
+                        float spacing = enemy.Radius + other.Radius + .26f;
+                        if (apart.sqrMagnitude >= spacing * spacing) continue;
+                        float gap = apart.magnitude;
+                        Vector2 away = gap > .0001f ? apart / gap :
+                            (enemy.spawnId < other.spawnId ? Vector2.left : Vector2.right);
+                        separation += away * ((spacing - gap) * .5f);
+                    }
+                    pos += Vector2.ClampMagnitude(separation, 3.5f * dt);
                 }
                 enemy.face.right = dir;
                 Vector2 bounds = enemy.tank ? limits - Vector2.one * .25f : limits;

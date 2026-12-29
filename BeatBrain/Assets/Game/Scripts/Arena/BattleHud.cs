@@ -21,10 +21,11 @@ namespace BeatBrain
             perfect = great = missed = best = activations = 0;
         }
 
+        public void RecordBoost() => activations++;
+
         public void Record(string grade, int combo)
         {
             best = Mathf.Max(best, combo);
-            if (combo > 0 && combo % ArenaBattle.GodBpmThreshold == 0) activations++;
             if (grade == "PERFECT") perfect++;
             else if (grade == "GREAT") great++;
             else missed++;
@@ -105,11 +106,11 @@ namespace BeatBrain
             }
             DrawCombo(y + 62, combo);
             bool boosted = boostLeft > 0;
-            if (combo > 0)
+            if (boosted || battle.GodBpmPoints > 0)
             {
                 float progress = boosted
                     ? Mathf.Clamp01((float)(boostLeft / battle.GodBpmDuration))
-                    : (combo % ArenaBattle.GodBpmThreshold) / (float)ArenaBattle.GodBpmThreshold;
+                    : Mathf.Clamp01(battle.GodBpmPoints / (float)ArenaBattle.GodBpmThreshold);
                 Fill(14, y + 91, 109, 3, Panel);
                 Fill(14, y + 91, 109 * progress, 3, boosted ? RhythmLane.BoostBlue : Gold);
             }
