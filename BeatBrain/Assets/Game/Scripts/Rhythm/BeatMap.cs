@@ -80,8 +80,37 @@ namespace BeatBrain
             beats[beat] &= 15;
         }
 
+        public void SetNote(int slot, bool on)
+        {
+            if (Has(slot) == on) return;
+            int beat = slot / Slots, bit = 1 << (slot % Slots);
+            ClearPair(beat);
+            beats[beat] = on ? beats[beat] | bit : beats[beat] & ~bit;
+        }
+
+        public int[] Copy(int first, int last)
+        {
+            var result = new int[last - first + 1];
+            Array.Copy(beats, first, result, 0, result.Length);
+            // Cutting across a half-speed pair must not create a new pair on paste.
+            if (result[0] == 16) result[0] = 0;
+            if (result[result.Length - 1] == 17) result[result.Length - 1] = 1;
+            return result;
+        }
+
+        public void Paste(int first, int[] phrase)
+        {
+            if (phrase.Length == 0 || first < 0 || first > beats.Length - phrase.Length)
+                throw new ArgumentOutOfRangeException(nameof(first));
+            ClearPair(first);
+            ClearPair(first + phrase.Length - 1);
+            Array.Copy(phrase, 0, beats, first, phrase.Length);
+        }
+
         public void Paint(int first, int last, int mask)
         {
+            if (mask == 17 && (last - first + 1) % 2 != 0)
+                throw new ArgumentException("Для ×0,5 нужно чётное число долей.");
             ClearPair(first);
             ClearPair(last);
             for (int i = first; i <= last; i++)

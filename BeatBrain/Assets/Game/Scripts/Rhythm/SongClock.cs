@@ -9,7 +9,7 @@ namespace BeatBrain
 {
     internal enum NoteInput { Any, Left, Right }
 
-    public sealed class SongClock : MonoBehaviour
+    public sealed partial class SongClock : MonoBehaviour
     {
         const double Lead = 1.6;
         internal const double PerfectWindow = .040;
@@ -36,7 +36,7 @@ namespace BeatBrain
             lastFreeDash = -1;
             lastSpecial = null;
             Array.Fill(hidden, -1);
-            plannedTo = Math.Max(firstSlot, SlotAt(SongTime - delay - Window)) - 1;
+            plannedTo = Math.Max(firstSlot, SlotAt(LaneTime - Window)) - 1;
             Array.Clear(inputs, 0, inputs.Length);
         }
 
@@ -65,6 +65,40 @@ namespace BeatBrain
             }
         }
 
+        // Only reserve a lookahead for a real subdivision. The same snapshot
+        // drives the hint, the incoming chevron and the input check after a swap.
+        void PlanVisible(double now)
+        {
+            int edge = SlotAt(now + RhythmLane.Preview(compactLane));
+            PlanThrough(edge);
+            if (!track) return;
+            for (int i = Math.Max(firstSlot, edge - 1); i <= edge; i++)
+            {
+                if (!Note(i, out _) || IsHold(i) || IsHold(i - BeatMap.Slots)) continue;
+                for (int j = edge + 1; j <= i + 2; j++)
+                {
+                    if (!RawNote(j, out _)) continue;
+                    if (j > plannedTo)
+                    {
+                        PrepareHold(j);
+                        PlanThrough(j);
+                    }
+                    if (Note(j, out _)) break;
+                }
+            }
+        }
+
+        internal int FastNext(int slot)
+        {
+            if (!track || IsHold(slot) || IsHold(slot - BeatMap.Slots) || !Note(slot, out _)) return -1;
+            for (int j = slot + 1; j <= slot + 2 && j <= plannedTo; j++)
+            {
+                if (!Note(j, out _)) continue;
+                return IsHold(j) || IsHold(j - BeatMap.Slots) ? -1 : j;
+            }
+            return -1;
+        }
+
         InputControl heldButton;
         int holdStart = -1;
         bool holdOffered, shotgunCharge;
@@ -83,7 +117,7 @@ namespace BeatBrain
         void PrepareHold(int slot)
         {
             const int beat = BeatMap.Slots;
-            if (!track || !arena.Battle.Active || heldButton != null || slot <= holdStart ||
+            if (!track || (!previewRun && !arena.Battle.Active) || heldButton != null || slot <= holdStart ||
                 slot < firstSlot || slot % (4 * beat) != 2 * beat) return;
 
             holdStart = slot;
@@ -113,7 +147,16 @@ namespace BeatBrain
         Transform player;
         AudioSource feedback;
         AudioClip hitSound;
-        AudioSource song;
+        AudioSource song, repeatSource;
+        bool previewRun, repeatPreview, previewClicks;
+        double repeatFrom = 0;
+#if UNITY_EDITOR
+        PrototypeArena.WeaponKind previewWeapon;
+#endif
+        bool boundaryHandled;
+        internal bool Previewing => previewRun && playing;
+        internal bool CompactLane => compactLane;
+        internal double LaneTime => SongTime - (listening ? 0 : delay);
         AudioClip original, cmhClip;
         bool cmh;
         double cmhOffset;
@@ -232,6 +275,7 @@ namespace BeatBrain
             delay = PlayerPrefs.GetInt(DelayKey, 0) / 1000.0;
             glowEnabled = PlayerPrefs.GetInt(GlowKey, 0) == 1;
             song = Source();
+            repeatSource = Source();
             // Short non-musical click for checking the grid by ear.
             int rate = AudioSettings.outputSampleRate;
             var samples = new float[rate / 50];
@@ -260,6 +304,7 @@ namespace BeatBrain
             }
             hitSound = AudioClip.Create("Hit", hit.Length, 1, rate, false);
             hitSound.SetData(hit, 0);
+            LoadSettings();
             Restart(false);
             StartCoroutine(LoadCmh());
             string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "80.mp3"));
@@ -322,12 +367,16 @@ namespace BeatBrain
 
         internal void StopRun()
         {
+            ResumeRun();
+            bool resetPreview = previewRun;
+            previewRun = repeatPreview = false;
+            repeatSource.Stop();
             ResetHold();
             boostUntil = double.NegativeInfinity;
             playing = listening = calibrating = false;
             battleResult = null;
             launchArena = null;
-            if (arena.Battle.Active) arena.ResetCombat();
+            if (arena.Battle.Active || resetPreview) arena.ResetCombat();
             song.Stop();
             dryFire.Stop();
             feedback.Stop();
@@ -335,16 +384,55 @@ namespace BeatBrain
             RestoreCursor();
         }
 
-        internal void Preview(BeatMap chart, int first, int end, bool listen, double position)
+#if UNITY_EDITOR
+        internal void Preview(BeatMap chart, int first, int end, bool listen, double position,
+            bool repeat, bool clicks, PrototypeArena.WeaponKind weapon)
         {
             offset = BeatMap.DefaultOffset;
             trackBpm = BeatMap.DefaultBpm;
             Begin(chart, first, end, listen, position, preview: true);
+            previewClicks = clicks;
+            previewWeapon = weapon;
+            arena.Battle.SetTestWeapon(weapon);
+            // Allow the last release to clear and the first note to enter view on each test.
+            repeatFrom = SlotTime(first) - (listen ? 0 : Period);
+            repeatPreview = repeat && endTime > repeatFrom;
+            if (repeatPreview) QueueRepeat();
+        }
+
+        internal void SetPreviewClicks(bool value) => previewClicks = value;
+#endif
+
+        // Two scheduled sources keep the loop aligned even between game frames.
+        void QueueRepeat()
+        {
+            boundaryHandled = false;
+            repeatSource.clip = song.clip;
+            repeatSource.timeSamples = (int)(Math.Max(0, repeatFrom) * song.clip.frequency);
+            repeatSource.PlayScheduled(start + endTime + Math.Max(0, -repeatFrom));
+            repeatSource.SetScheduledEndTime(start + endTime + (endTime - repeatFrom));
+        }
+
+        void AdvancePreview(ref double now)
+        {
+            if (!repeatPreview) return;
+            if (now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window))
+            {
+                (song, repeatSource) = (repeatSource, song);
+                start += endTime - repeatFrom;
+                now = SongTime;
+                next = nextNote = firstSlot;
+                lastShot = -1;
+                ResetHold();
+                ResetInputPlan();
+                QueueRepeat();
+            }
         }
 
         void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false, bool preview = false)
         {
             StopRun();
+            previewRun = preview;
             runPosition = position;
             hud.Reset();
             cmh = useCmh;
@@ -394,6 +482,7 @@ namespace BeatBrain
         void OnDisable()
         {
             heldButton = null;
+            ResumeRun();
             taps?.Disable();
             RestoreCursor();
         }
@@ -416,6 +505,7 @@ namespace BeatBrain
 
         void LateUpdate()
         {
+            if (paused) return;
             if (arena != null)
             {
                 float charge = heldButton != null && shotgunCharge && arena.Battle.Shotgun
@@ -469,7 +559,7 @@ namespace BeatBrain
 
         void OnTap(InputAction.CallbackContext context)
         {
-            if (!playing || listening) return;
+            if (!playing || listening || paused) return;
             bool down = context.ReadValueAsButton();
             if (!down && (heldButton == null || context.control != heldButton)) return;
             bool manual = context.control.device is Keyboard keys && context.control == keys.fKey;
@@ -592,6 +682,20 @@ namespace BeatBrain
                 else if (k.digit3Key.wasPressedThisFrame) Choose(2);
                 return;
             }
+            if (playing && !listening && !calibrating && k != null && k.escapeKey.wasPressedThisFrame)
+            {
+                if (paused) ResumeRun();
+                else PauseRun();
+                return;
+            }
+            if (paused)
+            {
+                if (k != null && k.vKey.wasPressedThisFrame) ToggleStyle();
+#if UNITY_EDITOR
+                if (k != null && k.f8Key.wasPressedThisFrame && original) BeatMapWindow.Open();
+#endif
+                return;
+            }
             if (k != null && !listening && k.f4Key.wasPressedThisFrame)
             {
                 HandleCalibration(TapCalibration.Action.Retry);
@@ -631,7 +735,8 @@ namespace BeatBrain
                 if (arena.Battle.Active && k.f12Key.wasPressedThisFrame)
                     arena.Battle.CallSpeaker();
                 if (k.f5Key.wasPressedThisFrame) SetDelay(0);
-                if (k.f6Key.wasPressedThisFrame) debug = !debug;
+                if (k.f6Key.wasPressedThisFrame) { debug = !debug; SaveSettings(); }
+                if (playing && k.vKey.wasPressedThisFrame) ToggleStyle();
                 if (k.f7Key.wasPressedThisFrame)
                 {
                     compactLane = !compactLane;
@@ -650,31 +755,18 @@ namespace BeatBrain
                 if (k.f1Key.wasPressedThisFrame) Restart(false);
                 if (k.f2Key.wasPressedThisFrame) { Restart(true); return; }
                 if (k.f9Key.wasPressedThisFrame) { StartCmh(k.leftShiftKey.isPressed || k.rightShiftKey.isPressed); return; }
-                if (playing && k.f10Key.wasPressedThisFrame)
-                {
-                    bool enable = !arena.Battle.Active;
-                    ResetHold();
-                    arena.ResetCombat(enable);
-                    ResetInputPlan();
-                    hud.Reset();
-                    combo = 0;
-                    boostUntil = double.NegativeInfinity;
-                    timing = null;
-                    battleStart = Math.Max(firstSlot / BeatMap.Slots,
-                        1 + (int)Math.Floor((SongTime - delay - GridOffset) / Period));
-                    Notify(enable ? "Enemies ON" : "Practice target");
-                }
+                if (playing && k.f10Key.wasPressedThisFrame) ToggleCombat();
                 if (track && k.mKey.wasPressedThisFrame)
                 {
-                    overlay = !overlay;
-                    Notify(overlay ? "Click ON" : "Click OFF");
+                    if (previewRun) previewClicks = !previewClicks;
+                    else { overlay = !overlay; SaveSettings(); }
+                    Notify((previewRun ? previewClicks : overlay) ? "Click ON" : "Click OFF");
                 }
-                if (track)
+                if (track && !previewRun)
                 {
                     int shift = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0)
                               - (k.leftArrowKey.wasPressedThisFrame ? 1 : 0);
-                    if (cmh) cmhOffset = Math.Clamp(cmhOffset + shift * .005, -.2, .2);
-                    else offset = Math.Clamp(offset + shift * .005, -.2, .2);
+                    ShiftGrid(shift);
                     int change = (k.upArrowKey.wasPressedThisFrame ? 1 : 0)
                                - (k.downArrowKey.wasPressedThisFrame ? 1 : 0);
                     if (!cmh && change != 0)
@@ -685,6 +777,8 @@ namespace BeatBrain
                 }
             }
             if (!playing) return;
+            double now = SongTime;
+            AdvancePreview(ref now);
             if (!listening && !calibrating) arena.Battle.RecoverDash();
             if (heldButton != null && SongTime - delay > SlotTime(ReleaseSlot) + Window)
                 FinishHold(SongTime - delay, true);
@@ -695,17 +789,16 @@ namespace BeatBrain
                 arena.SwitchWeapon();
                 if (heldButton != null && arena.Battle.Ammo == 0) heldButton = null;
             }
-            double now = SongTime;
-            if (track && arena.Battle.Active && now - delay >= boostUntil)
+            double laneNow = listening ? now : now - delay;
+            if (track && (arena.Battle.Active || previewRun) && laneNow >= boostUntil)
             {
                 const int bar = BeatMap.Slots * 4;
-                int visible = SlotAt(now - delay + RhythmLane.Preview(compactLane));
+                int visible = SlotAt(laneNow + RhythmLane.Preview(compactLane));
                 int offset = 2 * BeatMap.Slots;
                 if (visible >= offset) PrepareHold(offset + (visible - offset) / bar * bar);
             }
-            if (!listening && !calibrating)
-                PlanThrough(SlotAt(now - delay + RhythmLane.Preview(compactLane)));
-            if (track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
+            if (!calibrating) PlanVisible(laneNow);
+            if (!repeatPreview && track && now >= endTime + (listening ? 0 : Math.Max(0, delay) + Window + .32))
             {
                 if (arena.Battle.Active) FinishBattle(true);
                 else playing = false;
@@ -734,10 +827,18 @@ namespace BeatBrain
                     UpdateBoost(Math.Min(position, boostUntil - 1e-6));
                 if (position >= boostUntil) boostUntil = double.NegativeInfinity;
             }
+            // Schedule the first click across the loop boundary, before the next Update.
+            if (repeatPreview && listening && !boundaryHandled && now + TickAhead >= endTime)
+            {
+                if (previewClicks && Note(firstSlot, out _) && endTime > now)
+                    ticks[(firstSlot + 3) % ticks.Length].PlayScheduled(start + endTime);
+                boundaryHandled = true;
+            }
             // Skip overdue ticks after a frame hitch instead of playing a burst.
             while (next < endSlot && SlotTime(next) <= now + TickAhead)
             {
-                if ((!track || overlay || listening) && RawNote(next, out double beat) && beat > now)
+                if ((previewRun ? previewClicks : !track || overlay) && RawNote(next, out double beat) &&
+                    (!previewRun || Note(next, out _)) && beat > now)
                     ticks[(track ? next : next / BeatMap.Slots) % ticks.Length].PlayScheduled(start + beat);
                 next++;
             }
@@ -814,7 +915,7 @@ namespace BeatBrain
 
         void ShowTiming(double now, bool empty, bool manual, InputControl button, int release = -1)
         {
-            PlanThrough(SlotAt(now + RhythmLane.Preview(compactLane)));
+            PlanVisible(now);
             int center = Math.Max(0, SlotAt(now));
             double nearest = double.PositiveInfinity;
             int chosen = -1;
@@ -940,6 +1041,7 @@ namespace BeatBrain
 
         void OnGUI()
         {
+            if (paused) { DrawPause(); return; }
             if (launchArena != null)
             {
                 int picked = hud.Cards(arena.Battle.Build, nextTrack);

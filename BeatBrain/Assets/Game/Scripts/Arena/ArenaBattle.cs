@@ -169,7 +169,6 @@ namespace BeatBrain
         readonly System.Random medkitRandom = new System.Random();
         public float LastMedkit { get; private set; } = float.NegativeInfinity;
         readonly WeaponPickup[] pickups;
-        public IReadOnlyList<WeaponPickup> Pickups => pickups;
         readonly Texture2D auraTexture;
         readonly Sprite auraSprite;
         double rechargeAt;
@@ -185,15 +184,6 @@ namespace BeatBrain
         public int Capacity => Shotgun ? Shells : Launcher ? GrenadeSize : Dual ? PistolSize : Magazine;
         public bool InfiniteAmmo { get; set; }
         public int Ammo => Unarmed ? 0 : InfiniteAmmo ? Capacity : Shotgun ? shells : Launcher ? grenades : Dual ? pistolRounds : rounds;
-        public bool HasPickup
-        {
-            get
-            {
-                foreach (var item in pickups)
-                    if (item.Visible) return true;
-                return false;
-            }
-        }
         public int AmmoReward(WeaponPickup item)
         {
             if (!Owns(item.kind)) return 0;
@@ -436,11 +426,29 @@ namespace BeatBrain
             pickup.SetParent(root, false);
             world.Box(pickup, "Frame", 0, 0, 1.24f, .82f, color, 4);
             world.Box(pickup, "Case", 0, 0, 1.14f, .72f, 0x091C28, 5);
-            world.Box(pickup, "Receiver", -.11f, .06f, .62f, .19f, color, 6);
-            world.Box(pickup, "Barrel", .31f, .08f, .30f, shotgun ? .18f : .08f, 0xD5FFEF, 6);
-            world.Box(pickup, "Grip", -.24f, -.10f, .13f, .22f, color, 6);
-            if (shotgun) world.Box(pickup, "Pump", .19f, -.055f, .36f, .09f, color, 6);
-            else world.Box(pickup, "Magazine", .06f, -.11f, .12f, .21f, 0xD5FFEF, 6);
+            if (kind == WeaponKind.DualPistols)
+            {
+                foreach (float x in new[] { -.25f, .25f })
+                {
+                    world.Box(pickup, "Slide", x, .09f, .40f, .15f, color, 6);
+                    world.Box(pickup, "Grip", x - .12f, -.10f, .12f, .23f, 0xFFE0EE, 6);
+                }
+            }
+            else if (kind == WeaponKind.Grenade)
+            {
+                world.Box(pickup, "Tube", 0, .08f, .84f, .24f, color, 6);
+                world.Box(pickup, "Muzzle", .40f, .08f, .12f, .36f, 0xFFF3C7, 6);
+                world.Box(pickup, "Drum", -.04f, -.11f, .28f, .26f, color, 6);
+                world.Box(pickup, "Grip", -.34f, -.13f, .12f, .21f, 0xFFF3C7, 6);
+            }
+            else
+            {
+                world.Box(pickup, "Receiver", -.11f, .06f, .62f, .19f, color, 6);
+                world.Box(pickup, "Barrel", .31f, .08f, .30f, shotgun ? .18f : .08f, 0xD5FFEF, 6);
+                world.Box(pickup, "Grip", -.24f, -.10f, .13f, .22f, color, 6);
+                if (shotgun) world.Box(pickup, "Pump", .19f, -.055f, .36f, .09f, color, 6);
+                else world.Box(pickup, "Magazine", .06f, -.11f, .12f, .21f, 0xD5FFEF, 6);
+            }
             pickup.gameObject.SetActive(false);
             return new WeaponPickup { kind = kind, body = pickup };
         }
@@ -535,6 +543,14 @@ namespace BeatBrain
             }
             foreach (var bolt in bolts) bolt.body.gameObject.SetActive(false);
         }
+
+#if UNITY_EDITOR
+        internal void SetTestWeapon(WeaponKind kind)
+        {
+            slots[activeSlot] = kind;
+            world.RefreshWeapon();
+        }
+#endif
 
         public void SpendRound(Vector2 hero)
         {
@@ -963,6 +979,7 @@ namespace BeatBrain
         {
             var f = flights[flightIndex] ??= MakeFlight();
             flightIndex = (flightIndex + 1) % flights.Length;
+            f.body.SetParent(Active ? root : world.PracticeRoot, false);
             f.start = origin;
             f.launch = AudioSettings.dspTime;
             f.body.position = origin;
@@ -998,8 +1015,18 @@ namespace BeatBrain
                 Vector2 travel = Vector2.Lerp(f.start, f.turn, t) - from;
                 Vector2 dir = travel.normalized;
                 float distance = travel.magnitude;
-                int cover = Layout.Clip(from, dir, ref distance, out _);
+                int cover = Active ? Layout.Clip(from, dir, ref distance, out _) : -1;
                 bool explode = t >= 1 || cover >= 0;
+                if (!Active)
+                {
+                    f.body.position = from + dir * distance;
+                    if (explode || world.GrenadeTouchesTarget(from, dir, distance))
+                    {
+                        world.BlastTarget(f.body.position, f.radius, f.damage);
+                        ShowBlast(f);
+                    }
+                    continue;
+                }
                 foreach (var enemy in enemies)
                 {
                     if (enemy.hp <= 0) continue;
@@ -1022,11 +1049,16 @@ namespace BeatBrain
                     DirectHit(enemy, f.damage, f.perfect, outward, f.knockback);
                 }
                 Layout.Damage(cover, f.damage);
-                f.shell.gameObject.SetActive(false);
-                f.ring.localScale = Vector3.one * f.radius * .35f;
-                f.ring.gameObject.SetActive(true);
-                f.launch = AudioSettings.dspTime;
+                ShowBlast(f);
             }
+        }
+
+        static void ShowBlast(Flight f)
+        {
+            f.shell.gameObject.SetActive(false);
+            f.ring.localScale = Vector3.one * f.radius * .35f;
+            f.ring.gameObject.SetActive(true);
+            f.launch = AudioSettings.dspTime;
         }
 
         public bool Hit(Vector2 from, Vector2 dir, float distance, int damage, Vector2 halfSize = default,

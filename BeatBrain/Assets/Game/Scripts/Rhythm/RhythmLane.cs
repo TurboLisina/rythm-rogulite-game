@@ -39,6 +39,10 @@ namespace BeatBrain
         const float Speed = 320f;
         const float OverheadNoteScale = 1.11f;
         internal static double Preview(bool compact) => compact ? .24 : .36;
+        // Avoid adding another arrow when both hits are already readable together.
+        internal static double HintTime(double preview, double gap) =>
+            preview - gap >= .16 ? 0 : Math.Max(0, gap + Math.Min(.24, preview - .06) - preview);
+
         static float Scale => Mathf.Clamp(Mathf.Min(Screen.width, Screen.height) / 1080f, .72f, 1.6f);
 
         public static void DrawOverhead(SongClock clock, double now, Vector2 point, bool compact,
@@ -120,7 +124,7 @@ namespace BeatBrain
             double preview = Preview(compact);
             int first = Math.Max(0, clock.SlotAt(now - clock.Period - SongClock.Window));
             bool nearest = true;
-            for (int slot = first; clock.SlotTime(slot) <= now + preview; slot++)
+            for (int slot = first; clock.SlotTime(slot) <= now + preview + clock.Period * .5; slot++)
             {
                 if (clock.IsHold(slot - BeatMap.Slots) || !clock.Note(slot, out double time)) continue;
                 bool hold = clock.IsHold(slot);
@@ -128,8 +132,21 @@ namespace BeatBrain
                 double endLeft = hold ? clock.SlotTime(slot + BeatMap.Slots) - now : left;
                 if (endLeft < -SongClock.Window) continue;
 
-                float distance = target + Speed * (float)Math.Max(0, left) * scale;
-                float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview - left) / .04));
+                double extra = 0;
+                if (!clock.DoubleOutline && !hold)
+                {
+                    for (int i = 1; i <= 2 && slot >= i; i++)
+                    {
+                        if (clock.FastNext(slot - i) != slot) continue;
+                        extra = HintTime(preview, i * clock.Period / BeatMap.Slots);
+                        break;
+                    }
+                }
+                if (left > preview + extra) continue;
+                float waiting = left <= preview ? 0 : (float)((left - preview) / extra);
+                float size = noteScale * (1 - .28f * waiting);
+                float distance = target + (Speed * (float)Math.Clamp(left, 0, preview) + 18 * waiting) * scale;
+                float fadeIn = Mathf.SmoothStep(0, 1, (float)((preview + extra - left) / .04));
                 float alpha = fadeIn * (nearest ? 1f : overhead ? .74f : .58f);
                 bool spent = clock.Played(slot);
                 NoteInput action = hold ? NoteInput.Any : clock.InputFor(slot);
@@ -152,8 +169,17 @@ namespace BeatBrain
                 {
                     note.a = alpha * (spent ? .29f : 1f) * FadeOut(left);
                     if (!spent && Math.Abs(left) <= SongClock.PerfectWindow) dotColor = note;
-                    if (action != NoteInput.Right) Chevron(center, -distance, noteScale, note);
-                    if (action != NoteInput.Left) Chevron(center, distance, noteScale, note);
+                    int next = clock.DoubleOutline ? clock.FastNext(slot) : -1;
+                    if (next >= 0 && HintTime(preview, clock.SlotTime(next) - time) > 0)
+                    {
+                        Color outline = note;
+                        outline.a *= .84f;
+                        float outer = distance + 10 * noteScale;
+                        if (action != NoteInput.Right) Chevron(center, -outer, size * .74f, outline);
+                        if (action != NoteInput.Left) Chevron(center, outer, size * .74f, outline);
+                    }
+                    if (action != NoteInput.Right) Chevron(center, -distance, size, note);
+                    if (action != NoteInput.Left) Chevron(center, distance, size, note);
                 }
                 if (endLeft >= -SongClock.PerfectWindow) nearest = false;
             }

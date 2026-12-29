@@ -209,32 +209,6 @@ namespace BeatBrain
                 }
             }
 
-            if (battle.HasPickup)
-            {
-                Rect previousLabel = default;
-                for (int i = 0; i < battle.Pickups.Count; i++)
-                {
-                    var item = battle.Pickups[i];
-                    if (!item.Visible) continue;
-                    Vector2 pos = ScreenPoint(view, item.Position, scale);
-                    int reward = battle.AmmoReward(item);
-                    bool shotgun = item.kind == PrototypeArena.WeaponKind.Shotgun;
-                    bool dual = item.kind == PrototypeArena.WeaponKind.DualPistols;
-                    string name = WeaponName(item.kind);
-                    float x = Mathf.Clamp(pos.x - 65, 8, width - 138);
-                    float top = Mathf.Clamp(pos.y - 72, battle.Phase == SongPhase.None ? 118 : 142, height - 38);
-                    var label = new Rect(x, top, 130, 25);
-                    if (i > 0 && label.Overlaps(previousLabel))
-                        label.y += top + 55 < height ? 28 : -28;
-                    previousLabel = label;
-                    Color tint = item.kind == WeaponKind.Grenade ? Gold :
-                        shotgun ? new Color32(255, 146, 53, 255) : dual ? new Color32(255, 119, 200, 255) : Mint;
-                    Fill(x, label.y, 130, 25, Ink);
-                    Fill(x, label.y, 3, 25, tint);
-                    Label(x, label.y, 130, 25, reward > 0 ? $"{name} +{reward}" : name, 13,
-                        tint, TextAnchor.MiddleCenter);
-                }
-            }
             GUI.matrix = saved;
             GUI.color = previous;
         }

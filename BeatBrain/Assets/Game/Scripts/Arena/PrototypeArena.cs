@@ -21,6 +21,7 @@ namespace BeatBrain
         SpriteRenderer[] bodyParts;
         Color[] baseColors;
         AudioSource hurtSound;
+        internal void SetHurtVolume(float volume) => hurtSound.volume = volume;
         float lastHurt = float.NegativeInfinity;
         bool tinted;
         internal int OverheadHP => Battle.Active && (Battle.Health < 25 || Time.time - Mathf.Max(lastHurt, Battle.LastMedkit) < 1.5f)
@@ -301,6 +302,14 @@ namespace BeatBrain
             dummy.SetActive(false);
         }
 
+        internal Transform PracticeRoot => dummy.transform;
+        internal bool GrenadeTouchesTarget(Vector2 from, Vector2 dir, float distance) =>
+            hp > 0 && HitsDummy(from, dir, distance, new Vector2(.22f, .15f));
+        internal void BlastTarget(Vector2 point, float radius, int damage)
+        {
+            if (hp > 0 && Vector2.Distance(point, target) <= radius + .5f) SetHealth(hp - damage);
+        }
+
         void SetHealth(int value)
         {
             hp = Mathf.Max(0, value);
@@ -373,10 +382,10 @@ namespace BeatBrain
                 Launch(muzzle, direction, power, color, perfect, kind, charged, great, pushedTargets);
                 if (echo) Launch(muzzle, direction, power, color, perfect, kind, charged, great, pushedTargets);
             }
-            if (Battle.Active && Battle.Launcher)
+            if (Battle.Launcher)
             {
                 if (!freeShot && Battle.Ammo == 0) return;
-                if (!freeShot && !save) Battle.SpendRound(origin);
+                if (Battle.Active && !freeShot && !save) Battle.SpendRound(origin);
                 Vector2 targetPoint = view.ScreenToWorldPoint(Mouse.current.position.ReadValue());
                 Battle.FireGrenade(origin, dir, Vector2.Distance(origin, targetPoint),
                     damage, perfect, great, echo);
@@ -546,8 +555,9 @@ namespace BeatBrain
 
         void Update()
         {
+            if (Time.timeScale == 0) return;
             if (fist.enabled && Time.time >= punchUntil) fist.enabled = false;
-            if (Battle.Active) Battle.StepFlights();
+            if (Battle.Active || Battle.Launcher) Battle.StepFlights();
             if (!frozen && Battle.Collect(player.position)) RefreshWeapon();
             if (hp == 0 && Time.time >= respawn) SetHealth(100);
             for (int i = 0; i < shots.Length; i++)
@@ -605,6 +615,7 @@ namespace BeatBrain
 
         void LateUpdate()
         {
+            if (Time.timeScale == 0) return;
             UpdateHurtTint();
             Vector3 position = player.transform.position;
             DrawDashTrail(position);
