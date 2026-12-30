@@ -111,7 +111,8 @@ namespace BeatBrain
 
         void ShiftGrid(int steps)
         {
-            if (cmh) cmhOffset = Math.Clamp(cmhOffset + steps * .005, -.2, .2);
+            if (activeTape != null) activeTape.Offset = Math.Clamp(activeTape.Offset + steps * .005, -.5, .5);
+            else if (cmh) cmhOffset = Math.Clamp(cmhOffset + steps * .005, -.2, .2);
             else offset = Math.Clamp(offset + steps * .005, -.2, .2);
         }
 
@@ -133,7 +134,7 @@ namespace BeatBrain
             var text = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleLeft };
             Color mint = new Color32(111, 247, 215, 255);
             GUI.Label(new Rect(24, 15, 290, 36), "ПАУЗА", title);
-            GUI.Label(new Rect(322, 15, 228, 36), (cmh ? "CMH" : track ? "80.mp3" : "Метроном") +
+            GUI.Label(new Rect(322, 15, 228, 36), (activeTape?.ShortName ?? (cmh ? "CMH" : track ? "80.mp3" : "Метроном")) +
                 $"    /    {Bpm:0.###} BPM", text);
             pausePage = GUI.Toolbar(new Rect(24, 60, 520, 34), pausePage, Pages);
             float y = 110;
@@ -204,7 +205,7 @@ namespace BeatBrain
                 GUI.enabled = track && !previewRun;
                 int shift = Step("Сетка трека   ·   шаг 5 мс", track ? $"{GridOffset * 1000:+0;-0;0} мс" : "—");
                 if (shift != 0) ShiftGrid(shift);
-                GUI.enabled = track && !cmh && !previewRun;
+                GUI.enabled = track && !cmh && !previewRun && activeTape == null;
                 int change = Step("Темп 80.mp3   ·   шаг 0,01", $"{pendingBpm:0.###} BPM");
                 pendingBpm = Math.Clamp(Math.Round(pendingBpm + change * .01, 3), 60, 160);
                 if (GUI.Button(new Rect(24, y, 520, 32), "Применить темп и перезапустить тренировку"))
@@ -222,11 +223,12 @@ namespace BeatBrain
             }
             GUI.enabled = true;
             GUI.color = mint;
-            bool resume = GUI.Button(new Rect(24, 410, 252, 40), "Esc    Продолжить");
+            bool resume = GUI.Button(new Rect(24, 410, 180, 40), "Esc    Продолжить");
             GUI.color = Color.white;
+            if (GUI.Button(new Rect(212, 410, 126, 40), "К плееру")) command = OpenDeck;
 #if UNITY_EDITOR
             GUI.enabled = original;
-            if (GUI.Button(new Rect(286, 410, 258, 40), "F8   Выйти в редактор карты")) command = BeatMapWindow.Open;
+            if (GUI.Button(new Rect(346, 410, 198, 40), "F8   Редактор карты")) command = BeatMapWindow.Open;
 #endif
             GUI.enabled = enabled;
             GUI.matrix = matrix;

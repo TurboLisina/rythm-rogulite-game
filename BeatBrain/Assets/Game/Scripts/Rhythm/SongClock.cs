@@ -197,15 +197,15 @@ namespace BeatBrain
         internal double BoostDuration => arena.Battle.GodBpmDuration;
         bool Continuing => battleResult == true && arena.Battle.Build.CanContinue;
 
-        void Offer(BeatMap chart, int first, int end, double position, bool useCmh)
+        void Offer(BeatMap chart, int first, int end, double position, bool useCmh, Tape tape = null)
         {
             bool keep = Continuing;
             StopRun();
             arena.ResetCombat();
             arena.FreezeAfterBattle();
             arena.Battle.Build.Deal(keep);
-            nextTrack = useCmh ? "CMH   /   128 BPM" : "80.mp3";
-            launchArena = () => Begin(chart, first, end, false, position, useCmh);
+            nextTrack = tape != null ? tape.Caption : useCmh ? "CMH   /   128 BPM" : "80.mp3";
+            launchArena = () => Begin(chart, first, end, false, position, useCmh, tape: tape);
         }
 
         void Choose(int index)
@@ -230,8 +230,8 @@ namespace BeatBrain
         GUIStyle timingStyle;
         string status = "Loading 80.mp3";
 
-        public double Bpm => cmh ? 128 : track ? trackBpm : 120;
-        double GridOffset => cmh ? cmhOffset : track ? offset : 0;
+        public double Bpm => activeTape?.Bpm ?? (cmh ? 128 : track ? trackBpm : 120);
+        double GridOffset => activeTape?.Offset ?? (cmh ? cmhOffset : track ? offset : 0);
         public double Period => 60.0 / Bpm;
         public double SongTime => AudioSettings.dspTime - start;
         public double BeatTime(int index) => GridOffset + index * Period;
@@ -305,7 +305,7 @@ namespace BeatBrain
             hitSound = AudioClip.Create("Hit", hit.Length, 1, rate, false);
             hitSound.SetData(hit, 0);
             LoadSettings();
-            Restart(false);
+            SetupDeck();
             StartCoroutine(LoadCmh());
             string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "80.mp3"));
             if (!File.Exists(file))
@@ -360,6 +360,7 @@ namespace BeatBrain
             }
             catch (Exception ex)
             {
+                if (deckOpen) DeckMessage("MAP ERROR", "80.MP3");
                 Notify("Map error / see Console");
                 Debug.LogError(ex.Message);
             }
@@ -367,6 +368,7 @@ namespace BeatBrain
 
         internal void StopRun()
         {
+            CloseDeck();
             ResumeRun();
             bool resetPreview = previewRun;
             previewRun = repeatPreview = false;
@@ -429,14 +431,15 @@ namespace BeatBrain
             }
         }
 
-        void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false, bool preview = false)
+        void Begin(BeatMap chart, int first, int end, bool listen, double position, bool useCmh = false, bool preview = false, Tape tape = null)
         {
             StopRun();
             previewRun = preview;
             runPosition = position;
             hud.Reset();
             cmh = useCmh;
-            song.clip = cmh ? cmhClip : original;
+            activeTape = tape;
+            song.clip = tape != null ? tape.Clip : cmh ? cmhClip : original;
             ResetTrial();
             map = chart;
             track = chart != null;
@@ -483,6 +486,7 @@ namespace BeatBrain
         {
             heldButton = null;
             ResumeRun();
+            CloseDeck();
             taps?.Disable();
             RestoreCursor();
         }
@@ -559,7 +563,7 @@ namespace BeatBrain
 
         void OnTap(InputAction.CallbackContext context)
         {
-            if (!playing || listening || paused) return;
+            if (deckOpen || !playing || listening || paused) return;
             bool down = context.ReadValueAsButton();
             if (!down && (heldButton == null || context.control != heldButton)) return;
             bool manual = context.control.device is Keyboard keys && context.control == keys.fKey;
@@ -673,11 +677,16 @@ namespace BeatBrain
         void Update()
         {
             var k = Keyboard.current;
+            if (deckOpen) { UpdateDeck(k); return; }
+            if (!playing && !calibrating && k != null && k.escapeKey.wasPressedThisFrame)
+            {
+                OpenDeck();
+                return;
+            }
             if (launchArena != null)
             {
                 if (k == null) return;
-                if (k.escapeKey.wasPressedThisFrame) Restart(false);
-                else if (k.digit1Key.wasPressedThisFrame) Choose(0);
+                if (k.digit1Key.wasPressedThisFrame) Choose(0);
                 else if (k.digit2Key.wasPressedThisFrame) Choose(1);
                 else if (k.digit3Key.wasPressedThisFrame) Choose(2);
                 return;
@@ -719,7 +728,7 @@ namespace BeatBrain
             {
                 if (battleResult.HasValue && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame))
                 {
-                    if (track) Offer(map, firstSlot, endSlot, runPosition, cmh);
+                    if (track) Offer(map, firstSlot, endSlot, runPosition, cmh, activeTape);
                     else
                     {
                         Begin(map, firstSlot, endSlot, false, runPosition);
@@ -769,7 +778,7 @@ namespace BeatBrain
                     ShiftGrid(shift);
                     int change = (k.upArrowKey.wasPressedThisFrame ? 1 : 0)
                                - (k.downArrowKey.wasPressedThisFrame ? 1 : 0);
-                    if (!cmh && change != 0)
+                    if (!cmh && activeTape == null && change != 0)
                     {
                         trackBpm = Math.Clamp(Math.Round(trackBpm + change * .01, 3), 60, 160);
                         Restart(true, retune: true);
@@ -809,7 +818,7 @@ namespace BeatBrain
                 double liveBeat = (now - delay - GridOffset) / Period - battleStart;
                 int totalBeats = track ? (int)Math.Ceiling((endTime - GridOffset) / Period - 1e-6) - battleStart : 0;
                 arena.Battle.Step(liveBeat, totalBeats, arena.Position, arena.Invulnerable,
-                    track && !cmh ? now : double.NaN, Period, endTime);
+                    track && !cmh && activeTape == null ? now : double.NaN, Period, endTime);
                 if (arena.Battle.Health == 0)
                 {
                     FinishBattle(false);
@@ -1041,9 +1050,11 @@ namespace BeatBrain
 
         void OnGUI()
         {
+            if (deckOpen) { DrawDeck(); return; }
             if (paused) { DrawPause(); return; }
             if (launchArena != null)
             {
+                if (Event.current.type == EventType.Repaint) deckView?.DrawInterior();
                 int picked = hud.Cards(arena.Battle.Build, nextTrack);
                 if (picked >= 0) Choose(picked);
                 return;
@@ -1058,7 +1069,7 @@ namespace BeatBrain
             if (battleResult.HasValue)
             {
                 hud.Results(battleResult.Value, finalHealth, finalKills, finalDamage, arena.Battle.Build, bossResult,
-                    cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ");
+                    activeTape?.Caption ?? (cmh ? "CMH   /   128 BPM" : track ? "80.mp3" : "МЕТРОНОМ"));
                 return;
             }
             double boostLeft = arena.Battle.Active
@@ -1112,19 +1123,20 @@ namespace BeatBrain
             int beat = (int)Math.Floor(elapsed / Period);
             GUI.Box(new Rect(12, 12, 365, 124), "");
             GUI.Label(new Rect(24, 17, 350, 22),
-                $"{(cmh ? "CMH" : track ? "80.mp3" : "Metronome")}   {Bpm:F3} BPM   {(playing ? Math.Max(0, beat + 1).ToString() : "End")}");
+                $"{(activeTape?.ShortName ?? (cmh ? "CMH" : track ? "80.mp3" : "Metronome"))}   {Bpm:F3} BPM   {(playing ? Math.Max(0, beat + 1).ToString() : "End")}");
             GUI.Label(new Rect(24, 40, 350, 22), "F1: 120 BPM    " + status);
             if (track)
             {
                 GUI.Label(new Rect(24, 62, 350, 22),
                     $"M: click {(overlay ? "ON" : "OFF")}    Left/Right: {GridOffset * 1000:F0} ms");
-                GUI.Label(new Rect(24, 83, 350, 22), cmh ? "Shift+F9: full track" : "Up/Down: BPM +/- 0.01 (restart)");
+                GUI.Label(new Rect(24, 83, 350, 22), activeTape != null ? "ESC: pause / deck" : cmh ? "Shift+F9: full track" : "Up/Down: BPM +/- 0.01 (restart)");
             }
             GUI.Label(new Rect(24, 106, 325, 22), $"F4 Sync   F5 Reset   F3 Glow {(glowEnabled ? "ON" : "OFF")}");
         }
 
         void OnDestroy()
         {
+            DisposeDeck();
             taps?.Dispose();
             if (original) Destroy(original);
             if (cmhClip) Destroy(cmhClip);

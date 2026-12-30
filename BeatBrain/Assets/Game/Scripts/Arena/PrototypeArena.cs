@@ -36,7 +36,7 @@ namespace BeatBrain
         float recoilUntil;
         SpriteRenderer fist;
         float punchUntil;
-        Sprite pixel;
+        Sprite pixel, tapeFloor;
         Vector2 movement;
         readonly Vector2 target = new Vector2(4, 0);
         Transform health;
@@ -131,18 +131,33 @@ namespace BeatBrain
         void BuildRoom()
         {
             var room = new GameObject("Arena").transform;
-            Box(room, "Floor", 0, 0, HalfWidth * 2, HalfHeight * 2, 0x101126, -5);
-            for (int x = -2 * Mathf.FloorToInt(HalfWidth / 2); x < HalfWidth; x += 2)
-                Box(room, "Grid", x, 0, .03f, HalfHeight * 2, 0x21203E, -4);
-            for (int y = -2 * Mathf.FloorToInt(HalfHeight / 2); y < HalfHeight; y += 2)
-                Box(room, "Grid", 0, y, HalfWidth * 2, .03f, 0x21203E, -4);
+            var texture = Resources.Load<Texture2D>("Deck/Interior");
+            if (texture)
+            {
+                // Align the artwork's inner rim with the existing collision bounds.
+                tapeFloor = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                    new Vector2(.5f, 457f / 941f), 1, 0, SpriteMeshType.FullRect);
+                var floor = Box(room, "Cassette floor", 0, 0, 2 * HalfWidth / 1104, 2 * HalfHeight / 592,
+                    0xCBC6EA, -5);
+                floor.GetComponent<SpriteRenderer>().sprite = tapeFloor;
+            }
+            else
+            {
+                Box(room, "Floor", 0, 0, HalfWidth * 2, HalfHeight * 2, 0x101126, -5);
+                for (int x = -2 * Mathf.FloorToInt(HalfWidth / 2); x < HalfWidth; x += 2)
+                    Box(room, "Grid", x, 0, .03f, HalfHeight * 2, 0x21203E, -4);
+                for (int y = -2 * Mathf.FloorToInt(HalfHeight / 2); y < HalfHeight; y += 2)
+                    Box(room, "Grid", 0, y, HalfWidth * 2, .03f, 0x21203E, -4);
+            }
 
             for (int side = -1; side <= 1; side += 2)
             {
-                Box(room, "Wall", side * (HalfWidth + .5f), 0, 1, HalfHeight * 2 + 2, 0x583471, -2)
-                    .gameObject.AddComponent<BoxCollider2D>();
-                Box(room, "Wall", 0, side * (HalfHeight + .5f), HalfWidth * 2, 1, 0x583471, -2)
-                    .gameObject.AddComponent<BoxCollider2D>();
+                var vertical = Box(room, "Wall", side * (HalfWidth + .5f), 0, 1, HalfHeight * 2 + 2, 0x583471, -2);
+                var horizontal = Box(room, "Wall", 0, side * (HalfHeight + .5f), HalfWidth * 2, 1, 0x583471, -2);
+                vertical.gameObject.AddComponent<BoxCollider2D>();
+                horizontal.gameObject.AddComponent<BoxCollider2D>();
+                vertical.GetComponent<SpriteRenderer>().enabled = !tapeFloor;
+                horizontal.GetComponent<SpriteRenderer>().enabled = !tapeFloor;
                 Box(room, "Neon", side * HalfWidth, 0, .09f, HalfHeight * 2, 0xFF488E, -1);
                 Box(room, "Neon", 0, side * HalfHeight, HalfWidth * 2, .09f, 0xFF488E, -1);
                 for (int i = -3; i <= 3; i++)
@@ -653,6 +668,7 @@ namespace BeatBrain
             foreach (var shot in shots)
                 if (shot.sprite) Destroy(shot.sprite.gameObject);
             if (streak) Destroy(streak.gameObject);
+            if (tapeFloor) Destroy(tapeFloor);
             if (pixel != null) Destroy(pixel);
         }
     }

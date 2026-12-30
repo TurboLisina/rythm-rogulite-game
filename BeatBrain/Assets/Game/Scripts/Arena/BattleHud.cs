@@ -248,7 +248,7 @@ namespace BeatBrain
             if (paint)
             {
                 Fill(-Screen.width / scale, -Screen.height / scale, 2 * Screen.width / scale,
-                    2 * Screen.height / scale, new Color(.015f, .018f, .055f, .93f));
+                    2 * Screen.height / scale, new Color(.015f, .018f, .055f, .72f));
                 Label(0, 0, 900, 28, $"BEAT//BRAIN      /      АРЕНА  {build.Owned.Count + 1} ИЗ {RunBuild.Length}      /      {track}", 15, Mint);
                 Label(0, 32, 900, 50, "Выбери улучшение", 35, White);
                 Label(0, 85, 900, 26, "Карта действует до конца забега. После выбора начнётся отсчёт.", 16, Muted);
@@ -279,7 +279,7 @@ namespace BeatBrain
                     for (int i = 0; i < build.Owned.Count; i++)
                         Label(i * 180, 369, 180, 26, Card(build.Owned[i]).title, 16, White);
                 }
-                Label(0, 414, 900, 28, "ЛКМ или 1 / 2 / 3    Выбрать                  ESC    Выйти в тренировку", 15, Muted);
+                Label(0, 414, 900, 28, "ЛКМ или 1 / 2 / 3    Выбрать                  ESC    К плееру", 15, Muted);
             }
             GUI.matrix = saved;
             GUI.color = previous;
@@ -329,7 +329,7 @@ namespace BeatBrain
             Label(279, 286, 223, 29, bossResult, 15, Gold);
             Fill(28, 316, 476, 1, Panel);
             Label(0, 317, 532, 28, next ? "ENTER    Выбрать улучшение" : "ENTER    Новый забег", 17, accent, TextAnchor.MiddleCenter);
-            Label(0, 348, 532, 24, next ? "Следующая арена      ENTER   тот же трек      F2   80 BPM      F9   CMH" : "F1   Тренировка        F2   80 BPM        F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
+            Label(0, 348, 532, 24, next ? "Esc   К плееру     /     Enter   Тот же трек     /     F2   80     F9   CMH" : "Esc   К плееру       F1   Тренировка       F2   80 BPM       F9   CMH", 13, Muted, TextAnchor.MiddleCenter);
             GUI.matrix = saved;
             GUI.color = previous;
         }
